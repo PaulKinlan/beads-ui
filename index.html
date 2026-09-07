@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beads</title>
+<style>
+  :root { --bg:#0d1117; --fg:#e6edf3; --mut:#9aa4ae; --acc:#58a6ff; --brd:#30363d; --card:#161b22; --code:#0a0e14; --green:#4ec994; --amber:#e3b341; --red:#ff7b72; --grey:#6e7681; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font:15px/1.6 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg); padding:20px; }
+  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { font-size:20px; }
+  .upd { color:var(--mut); font-size:12px; }
+  button { background:var(--card); border:1px solid var(--brd); border-radius:6px; color:var(--fg); padding:4px 12px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:#1f6feb33; border-color:#1f6feb; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; align-items:center; }
+  input, select { background:var(--card); border:1px solid var(--brd); border-radius:6px; color:var(--fg); padding:6px 10px; font-size:13px; }
+  input[type="text"] { min-width:200px; flex:1; }
+  .seg { display:inline-flex; border:1px solid var(--brd); border-radius:6px; overflow:hidden; }
+  .seg button { border:none; border-radius:0; }
+  .seg button.on { background:#1f6feb33; color:var(--acc); }
+  .count { color:var(--mut); font-size:13px; margin-bottom:8px; }
+  .issue { background:var(--card); border:1px solid var(--brd); border-radius:8px; padding:10px 14px; margin-bottom:8px; cursor:pointer; }
+  .issue:hover { border-color:var(--acc); }
+  .issue.master { border-left:3px solid var(--acc); }
+  .issue.child { margin-left:28px; margin-bottom:4px; padding:6px 12px; }
+  .issue.closed-row { opacity:.45; }
+  .issue .title { font-weight:600; line-height:1.4; }
+  .issue.child .title { font-weight:400; font-size:14px; }
+  .issue .meta { color:var(--mut); font-size:12px; margin-top:4px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .badge { display:inline-block; border-radius:12px; padding:1px 8px; font-size:11px; font-weight:600; white-space:nowrap; }
+  .p0 { background:#f8514922; color:#ff7b72; } .p1 { background:#d2992222; color:#e3b341; }
+  .p2 { background:#58a6ff22; color:#79c0ff; } .p3, .p4 { background:#8b949e22; color:#adbac7; }
+  .open { background:#3fb95022; color:#4ec994; } .closed { background:#8b949e22; color:#8b949e; }
+  .in_progress { background:#d2992222; color:#e3b341; }
+  .dep { background:#bc8cff22; color:#d2a8ff; cursor:pointer; }
+  .blocked { background:#f8514922; color:#ff7b72; cursor:pointer; }
+  .detail { max-width:900px; }
+  .detail h2 { font-size:18px; line-height:1.4; margin:10px 0 8px; }
+  .desc { background:var(--card); border:1px solid var(--brd); border-radius:8px; padding:16px; margin-top:12px; overflow-wrap:break-word; }
+  .desc h1,.desc h2,.desc h3 { margin:14px 0 6px; font-size:15px; }
+  .desc p { margin:8px 0; }
+  .desc ul,.desc ol { margin:8px 0 8px 22px; }
+  .desc li { margin:3px 0; }
+  .desc code { background:var(--code); border:1px solid var(--brd); border-radius:4px; padding:1px 5px; font-size:13px; }
+  .desc pre { background:var(--code); border:1px solid var(--brd); border-radius:6px; padding:10px; overflow-x:auto; margin:8px 0; }
+  .desc pre code { background:none; border:none; padding:0; }
+  .desc a { color:var(--acc); }
+  .comments { margin-top:12px; }
+  .comment { background:var(--card); border:1px solid var(--brd); border-left:3px solid var(--acc); border-radius:6px; padding:10px 14px; margin-bottom:8px; }
+  .comment .who { color:var(--mut); font-size:12px; margin-bottom:4px; }
+  .addc { display:flex; gap:8px; margin-top:10px; }
+  .addc textarea { flex:1; min-height:64px; background:var(--card); border:1px solid var(--brd); border-radius:6px; color:var(--fg); padding:8px 10px; font:inherit; font-size:13px; }
+  .depsec { margin-top:12px; }
+  .depsec .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0; font-size:13px; }
+  .depsec .row a, .depsec .row span.lnk { color:var(--acc); cursor:pointer; }
+  .back { margin-bottom:12px; }
+  /* kanban */
+  .kanban { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; align-items:start; }
+  @media (max-width:900px){ .kanban{grid-template-columns:1fr;} }
+  .kcol { background:#01040966; border:1px solid var(--brd); border-radius:8px; padding:8px; }
+  .kcol h3 { font-size:13px; color:var(--mut); text-transform:uppercase; letter-spacing:.06em; margin:4px 6px 8px; }
+  .kcard { background:var(--card); border:1px solid var(--brd); border-radius:6px; padding:8px 10px; margin-bottom:6px; cursor:pointer; font-size:13px; }
+  .kcard:hover { border-color:var(--acc); }
+  .kcard .t { font-weight:600; line-height:1.35; }
+  .kcard.closed-card { opacity:.5; }
+  .toast { position:fixed; bottom:16px; right:16px; background:var(--card); border:1px solid var(--brd); border-radius:8px; padding:10px 16px; font-size:13px; box-shadow:0 4px 16px #0008; opacity:0; transition:opacity .2s; pointer-events:none; max-width:420px; }
+  .toast.show { opacity:1; }
+  .err { color:var(--red); }
+  /* selection + queue bar (agent queue rd94.5) */
+  .selbox { transform:scale(1.15); margin-right:8px; cursor:pointer; vertical-align:-2px; }
+  .issue.selected, .kcard.selected { border-color:#bc8cff; background:#bc8cff14; }
+  .qbar { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--card); border:1px solid #bc8cff66; border-radius:10px; padding:10px 14px; display:flex; gap:8px; align-items:center; box-shadow:0 6px 24px #000a; z-index:10; flex-wrap:wrap; max-width:92vw; }
+  .qbar input { width:180px; }
+  .qbar .n { color:#d2a8ff; font-weight:600; }
+  /* review/report-style comments (rd94.4) */
+  .comment.review { border-left-color:#bc8cff; background:#bc8cff0d; }
+  .comment.review .who::before { content:"⌘ "; color:#d2a8ff; }
+  .anchor { color:var(--grey); font-size:11px; text-decoration:none; margin-left:6px; opacity:0; }
+  .comment:hover .anchor { opacity:1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Beads</h1>
+  <span class="upd" id="upd"></span>
+  <button onclick="load(true)">Refresh</button>
+</header>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script>
+const DBS = { cap:"chrome-agent-platform", journal:"journal" };
+let issues = [], route = { view:"list" }, refreshTimer = null;
+let ui = { view:"list", q:"", st:"open", pr:"", db:"cap", select:false };
+let selection = new Set();
+
+function esc(s){ const d=document.createElement("div"); d.textContent=s??""; return d.innerHTML; }
+// Minimal, safe markdown: escape FIRST, then format the escaped text.
+function md(s){
+  let h = esc(s ?? "");
+  h = h.replace(/```([\s\S]*?)```/g, (_,c)=>`<pre><code>${c.replace(/^\n/,"")}</code></pre>`);
+  h = h.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  // internal upload images only (rd94.7) — external URLs are NOT rendered
+  h = h.replace(/!\[([^\]\n]*)\]\((\/uploads\/[a-zA-Z0-9._-]+)\)/g,
+    (m,alt,src)=>`<a href="${src}" target="_blank"><img src="${src}" alt="${alt}" style="max-width:100%;max-height:420px;border:1px solid var(--brd);border-radius:6px;margin:6px 0" loading="lazy"></a>`);
+  h = h.replace(/^###### (.*)$/gm,"<h3>$1</h3>").replace(/^##### (.*)$/gm,"<h3>$1</h3>")
+       .replace(/^#### (.*)$/gm,"<h3>$1</h3>").replace(/^### (.*)$/gm,"<h3>$1</h3>")
+       .replace(/^## (.*)$/gm,"<h2>$1</h2>").replace(/^# (.*)$/gm,"<h2>$1</h2>");
+  h = h.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>").replace(/(^|\W)\*([^*\n]+)\*(?=\W|$)/g,"$1<em>$2</em>");
+  h = h.replace(/^\s*[-*] (.*)$/gm,"<li>$1</li>").replace(/(<li>[\s\S]*?<\/li>)(?!\s*<li>)/g,"<ul>$1</ul>");
+  h = h.replace(/^(?<!<li>|<\/li>|<[hp]|<\/pre>|<\/ul>|<\/ol)(.*\S.*)$/gm, (m)=> m.startsWith("<")?m:`<p>${m}</p>`);
+  h = h.replace(/<p>\s*<\/p>/g,"");
+  return h;
+}
+function ago(iso){ if(!iso) return ""; const s=(Date.now()-new Date(iso))/1000;
+  if(s<90) return "just now"; if(s<3600) return `${s/60|0}m ago`; if(s<86400) return `${s/3600|0}h ago`; return `${s/86400|0}d ago`; }
+function toast(msg, isErr){ const t=document.getElementById("toast");
+  t.innerHTML = (isErr?"<span class='err'>":"")+esc(msg)+(isErr?"</span>":"");
+  t.classList.add("show"); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("show"), 4000); }
+const byId = () => new Map(issues.map(i=>[i.id,i]));
+
+async function load(manual){
+  const db = ui.db;
+  const r = await fetch(`/api/issues?db=${db}`);
+  issues = await r.json();
+  document.getElementById("upd").textContent = `${issues.length} beads · ${DBS[db]} · updated ${new Date().toLocaleTimeString()}`;
+  render();
+  clearTimeout(refreshTimer); refreshTimer = setTimeout(()=>load(false), 30000);
+}
+
+function matches(i){
+  if(ui.st && !statusMatch(i.status, ui.st)) {
+    // open-filter shows closed DEPENDENTS of visible issues, greyed (Paul req #1)
+    if (!(ui.st === "open" && i.status === "closed" && closedDependentOfVisible.has(i.id))) return false;
+  }
+  if(ui.pr && String(i.priority) !== ui.pr) return false;
+  if(ui.q){ const hay=(i.title+" "+(i.description||"")+" "+(i.labels||[]).join(" ")).toLowerCase(); if(!hay.includes(ui.q)) return false; }
+  return true;
+}
+let closedDependentOfVisible = new Set();
+
+// "open" means not closed and not deferred — in-progress/blocked work is still open work
+function statusMatch(status, filter){
+  if(filter === "open") return !["closed","deferred"].includes(status);
+  return status === filter;
+}
+
+function computeVisible(){
+  const strict = issues.filter(i=>{
+    if(ui.st && !statusMatch(i.status, ui.st)) return false;
+    if(ui.pr && String(i.priority) !== ui.pr) return false;
+    if(ui.q){ const hay=(i.title+" "+(i.description||"")+" "+(i.labels||[]).join(" ")).toLowerCase(); if(!hay.includes(ui.q)) return false; }
+    return true;
+  });
+  const strictIds = new Set(strict.map(i=>i.id));
+  closedDependentOfVisible = new Set();
+  if(ui.st === "open"){
+    // closed issues whose parent (or blocker) is strictly visible → shown greyed
+    for(const i of issues){
+      if(i.status !== "closed") continue;
+      const linked = [...(i._parents||[]), ...(i._deps?.blockedBy||[]), ...(i._deps?.blocks||[])];
+      if(linked.some(id=>strictIds.has(id))) closedDependentOfVisible.add(i.id);
+    }
+  }
+  return issues.filter(i=>strictIds.has(i.id) || closedDependentOfVisible.has(i.id));
+}
+function isGreyed(i){ return i.status==="closed" && ui.st==="open" && closedDependentOfVisible.has(i.id); }
+
+function mastersOf(visible){
+  const vis = new Set(visible.map(i=>i.id));
+  return visible.filter(i=> !(i._parents||[]).some(p=>vis.has(p)) );
+}
+function childrenOf(i, visible){
+  const vis = new Set(visible.map(i=>i.id));
+  return (i._children||[]).map(id=>issues.find(x=>x.id===id)).filter(c=>c && vis.has(c.id));
+}
+
+function depChips(i){
+  const d = i._deps||{};
+  const chips = [];
+  const openBlocked = (i._openBlockedBy||[]).length;
+  if(d.blockedBy.length) chips.push(`<span class="badge blocked" title="blocked by: ${esc(d.blockedBy.join(", "))}" onclick="event.stopPropagation();navTo('${d.blockedBy[0]}')">⛔ blocked-by ${d.blockedBy.length}${openBlocked?` (${openBlocked} open)`:''}</span>`);
+  if(d.blocks.length) chips.push(`<span class="badge dep" title="blocks: ${esc(d.blocks.join(", "))}">🛡 blocks ${d.blocks.length}</span>`);
+  if((i._children||[]).length) chips.push(`<span class="badge dep" title="children: ${esc(i._children.join(", "))}">☰ ${i._children.length} children</span>`);
+  if(d.related.length) chips.push(`<span class="badge dep" title="related: ${esc(d.related.join(", "))}">↔ ${d.related.length}</span>`);
+  if(d.discoveredFrom.length) chips.push(`<span class="badge dep" style="opacity:.75" title="discovered-from: ${esc(d.discoveredFrom.join(", "))}">⤷ ${d.discoveredFrom.length}</span>`);
+  return chips.join("");
+}
+
+function landedChip(i){
+  const L=i._landed; if(!L) return "";
+  if(L.linked) return `<span class="badge open" title="landing commits on origin/main: ${esc(L.commits.map(c=>c.sha.slice(0,10)).join(", "))}">🔗 landed${L.merged?" (MERGED @ "+L.merged.sha.slice(0,7)+")":""}</span>`;
+  if(L.branchOnly.length) return `<span class="badge" style="background:#f8514922;color:#ff7b72" title="real commits exist but none on origin/main: ${esc(L.branchOnly.map(c=>c.sha.slice(0,10)).join(", "))}">⛓ branch-only${L.merged?" (marked MERGED @"+L.merged.sha.slice(0,7)+"!)":""}</span>`;
+  return `<span class="badge blocked" title="closed with no verifiable landing commit${L.unverified.length?" — unverifiable refs: "+esc(L.unverified.join(", ")):""}">⚠ unlanded?</span>`;
+}
+
+function issueRow(i, child){
+  const grey = isGreyed(i);
+  const sel = ui.select ? `<input type="checkbox" class="selbox" ${selection.has(i.id)?"checked":""} onclick="toggleSel('${i.id}', this.checked)">` : "";
+  return `<div class="issue ${child?"child":"master"} ${grey?"closed-row":""} ${selection.has(i.id)?"selected":""}" onclick="navTo('${i.id}')">
+    <div class="title">${sel}${grey?"✓ ":""}${esc(i.title)}</div>
+    <div class="meta">
+      <span class="badge p${i.priority}">P${i.priority}</span>
+      <span class="badge ${i.status}">${i.status.replace("_"," ")}</span>
+      <span>${i.id}</span>
+      ${i.status==="closed"?landedChip(i):""}
+      ${depChips(i)}
+      <span style="margin-left:auto">${ago(i.updated_at)}</span>
+    </div>
+  </div>`;
+}
+
+function controls(){
+  return `<div class="controls">
+    <input type="text" id="q" placeholder="Search…" value="${esc(ui.q)}" oninput="onFilter('q',this.value)">
+    <select id="status" onchange="onFilter('st',this.value)">
+      <option value="open"${ui.st==="open"?" selected":""}>Open (default)</option>
+      <option value=""${ui.st===""?" selected":""}>All statuses</option>
+      <option value="in_progress"${ui.st==="in_progress"?" selected":""}>In progress</option>
+      <option value="closed"${ui.st==="closed"?" selected":""}>Closed</option>
+    </select>
+    <select id="prio" onchange="onFilter('pr',this.value)">
+      <option value=""${ui.pr===""?" selected":""}>All priorities</option>
+      ${[0,1,2,3,4].map(p=>`<option value="${p}"${ui.pr===String(p)?" selected":""}>P${p}</option>`).join("")}
+    </select>
+    <select id="db" onchange="onFilter('db',this.value)">
+      ${Object.entries(DBS).map(([k,v])=>`<option value="${k}"${ui.db===k?" selected":""}>${v}</option>`).join("")}
+    </select>
+    <span class="seg">
+      <button class="${ui.view==='list'?'on':''}" onclick="setView('list')">List</button>
+      <button class="${ui.view==='kanban'?'on':''}" onclick="setView('kanban')">Kanban</button>
+      <button class="${ui.view==='audit'?'on':''}" onclick="setView('audit')">Audit</button>
+    </span>
+    <button class="${ui.select?'primary':''}" onclick="toggleSelect()">${ui.select?'✓ Selecting':'Queue…'}</button>
+  </div>` + qbar();
+}
+
+function qbar(){
+  if(!ui.select || selection.size===0) return "";
+  return `<div class="qbar">
+    <span class="n">${selection.size} selected</span>
+    <input type="text" id="agent" placeholder="agent name (e.g. cap-flash-a)">
+    <button class="primary" onclick="dispatchQueue()">Dispatch</button>
+    <button onclick="selection.clear();render()">Clear</button>
+  </div>`;
+}
+function toggleSelect(){ ui.select=!ui.select; if(!ui.select) selection.clear(); render(); }
+function toggleSel(id, on){ event.stopPropagation(); on ? selection.add(id) : selection.delete(id); render(); }
+
+async function dispatchQueue(){
+  const agent = document.getElementById("agent").value.trim();
+  if(!agent){ toast("Enter an agent name", true); return; }
+  const ids=[...selection];
+  if(!confirm(`Queue ${ids.length} issue${ids.length>1?"s":""} for ${agent}?\n\nWrites: assignee=${agent}, label 'queued', routing comment on each.`)) return;
+  toast(`Dispatching ${ids.length} to ${agent}…`);
+  const r = await fetch(`/api/write/queue`, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ db: ui.db, ids, agent, actor:"tracker/ui" }) });
+  const j = await r.json();
+  if(!j.ok){ const bad=(j.results||[]).filter(x=>!x.ok); toast(`Dispatch had failures: ${bad.map(b=>b.id+": "+b.err).join("; ")||j.err||"unknown"}`, true); }
+  else toast(`Queued ${ids.length} for ${agent} ✓`);
+  selection.clear();
+  await load(true);
+}
+
+function renderList(){
+  const visible = computeVisible();
+  const masters = mastersOf(visible);
+  masters.sort((a,b)=>(a.priority-b.priority) || (a.id>b.id?1:-1));
+  const shownCount = visible.length;
+  const greyNote = closedDependentOfVisible.size ? ` · <span title="closed dependents of visible open issues are shown greyed, not hidden">${closedDependentOfVisible.size} closed dependent${closedDependentOfVisible.size>1?"s":""} shown greyed</span>` : "";
+  document.getElementById("app").innerHTML = controls() +
+    `<div class="count">${shownCount} of ${issues.length} beads${greyNote}</div>` +
+    masters.map(i=>{
+      const kids = childrenOf(i, visible);
+      return issueRow(i,false) + kids.map(c=>issueRow(c,true)).join("");
+    }).join("");
+}
+
+function renderKanban(){
+  const visible = computeVisible();
+  const cols = [["open","Open"],["in_progress","In progress"],["closed","Closed"]];
+  const sortC = (a,b)=>(a.priority-b.priority)||(a.id>b.id?1:-1);
+  document.getElementById("app").innerHTML = controls() +
+    `<div class="count">${visible.length} of ${issues.length} beads</div>
+     <div class="kanban">` +
+    cols.map(([st,label])=>{
+      const items = visible.filter(i=>i.status===st).sort(sortC);
+      return `<div class="kcol"><h3>${label} · ${items.length}</h3>` +
+        items.map(i=>`<div class="kcard ${st==="closed"?"closed-card":""} ${selection.has(i.id)?"selected":""}" onclick="navTo('${i.id}')">
+          ${ui.select?`<input type="checkbox" class="selbox" ${selection.has(i.id)?"checked":""} onclick="toggleSel('${i.id}', this.checked)">`:""}<div class="t">${esc(i.title)}</div>
+          <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--mut)">
+            <span class="badge p${i.priority}">P${i.priority}</span><span>${i.id}</span>${depChips(i)}
+          </div></div>`).join("") + `</div>`;
+    }).join("") + `</div>`;
+}
+
+let filterTimer=null;
+function onFilter(k,v){
+  ui[k]=v; renderSoon();
+}
+function renderSoon(){ clearTimeout(filterTimer); filterTimer=setTimeout(()=>{ history.replaceState(null,"",location.hash); render(); },200); }
+function setView(v){ ui.view=v; render(); }
+
+function renderDetail(id){
+  const i = issues.find(x=>x.id===id);
+  if(!i){ document.getElementById("app").innerHTML = `<p>Issue ${esc(id)} not found — it may have been deleted. <button onclick="nav('list')">Back</button></p>`; return; }
+  const comments = i.comments || [];
+  const d = i._deps||{};
+  const depRow = (label, arr)=> !arr.length ? "" :
+    `<div class="row"><span class="badge dep">${label}</span>${arr.map(x=>`<span class="lnk" onclick="navTo('${x}')">${x.replace(/^chrome-agent-platform-/,"")}</span>`).join(" · ")}</div>`;
+  document.getElementById("app").innerHTML = `
+    <button class="back" onclick="nav('list')">← All beads</button>
+    <div class="detail">
+      <div class="meta" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+        <span class="badge p${i.priority}">P${i.priority}</span>
+        <span class="badge ${i.status}">${i.status.replace("_"," ")}</span>
+        <span class="upd">${i.id} · created ${ago(i.created_at)} · updated ${ago(i.updated_at)}</span>
+      </div>
+      <h2>${esc(i.title)}</h2>
+      ${(i.labels||[]).length?`<div>${i.labels.map(l=>`<span class="badge open" style="background:#30363d;color:#9aa4ae">${esc(l)}</span>`).join(" ")}</div>`:""}
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+        ${i.status!=="closed"?`<button onclick="writeAct('claim','${i.id}')">Claim</button>
+        <button onclick="writeAct('close','${i.id}')">Close…</button>`:`<button onclick="writeAct('reopen','${i.id}')">Reopen</button>`}
+      </div>
+      <div class="depsec">
+        ${depRow("⛔ blocked by", d.blockedBy)}${depRow("🛡 blocks", d.blocks)}${depRow("☰ children", i._children||[])}${depRow("↔ related", d.related)}${depRow("⤷ discovered-from", d.discoveredFrom)}
+      </div>
+      ${i._landed?`<div class="depsec" style="border:1px solid ${i._landed.linked?"#3fb95055":"#f8514955"};border-radius:8px;padding:10px 14px;margin-top:12px">
+        <b style="font-size:13px">${i._landed.linked?"🔗 Landed on origin/main":"⚠ Closed but never landed"}</b>
+        ${i._landed.merged?`<div class="row"><span class="badge open">MERGED</span><a href="${i._landed.merged.url}" target="_blank">${i._landed.merged.sha.slice(0,12)}</a> <span class="upd">from close_reason</span></div>`:""}
+        ${i._landed.commits.filter(c=>!i._landed.merged||c.sha!==i._landed.merged.sha).map(c=>`<div class="row"><span class="badge open" style="font-size:10px">on main</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
+        ${i._landed.branchOnly.map(c=>`<div class="row"><span class="badge" style="background:#f8514922;color:#ff7b72;font-size:10px">branch only</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
+        ${i._landed.unverified.length?`<div class="row upd">unverifiable refs: ${esc(i._landed.unverified.join(", "))}</div>`:""}
+      </div>`:""}
+      <div class="desc md">${md(i.description)}</div>
+      <div class="comments"><h3 style="margin:14px 0 8px;font-size:15px">Comments (${comments.length})</h3>
+        ${comments.map((c,ci)=>{
+          const isReview = /^(\s*(TO:|REVIEW|VERDICT:\s*(PASS|FAIL|PARTIAL)|PASS\b|FAIL\b|ARCHITECTURE|FLEET|HANDOFF|STATUS))/i.test(c.text||"");
+          return `<div class="comment ${isReview?"review":""}" id="c${ci}"><div class="who">${esc(c.author||"anon")} · ${ago(c.created_at)}${isReview?` <span class="badge dep" style="font-size:10px">review/report</span>`:""}<a class="anchor" href="${location.pathname}#/issue/${encodeURIComponent(i.id)}" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.origin+location.pathname+'#/issue/${encodeURIComponent(i.id)}');return true" title="permalink">#${ci}</a></div><div class="md">${md(c.text)}</div></div>`;
+        }).join("")}
+        <div class="addc">
+          <textarea id="cmt" placeholder="Add a comment (writes to live DB)…"></textarea>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <button class="primary" onclick="addComment('${i.id}')">Comment</button>
+            <input type="file" id="shot" accept="image/png,image/jpeg,image/gif,image/webp" style="font-size:11px;max-width:180px" onchange="uploadShot('${i.id}', this)">
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function apiWrite(op, body){
+  toast("Writing to live DB…");
+  const r = await fetch(`/api/write/${op}`, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ db: ui.db, actor:"tracker/ui", ...body }) });
+  const j = await r.json();
+  if(!j.ok){ toast(`Write failed: ${j.err||"unknown"} ${j.output||""}`, true); return false; }
+  toast("Written to live DB ✓");
+  await load(true);
+  return true;
+}
+async function addComment(id){
+  const t = document.getElementById("cmt").value.trim();
+  if(!t) return;
+  if(!confirm(`Add comment to ${id}?\n\n${t.slice(0,200)}`)) return;
+  if(await apiWrite("comment", { id, text:t })){ renderDetail(id); }
+}
+async function uploadShot(id, input){
+  const f = input.files && input.files[0];
+  if(!f) return;
+  const caption = prompt(`Attach ${f.name} to ${id}?\nCaption (optional):`);
+  if(caption===null){ input.value=""; return; }
+  toast("Uploading screenshot…");
+  const r = await fetch(`/api/upload?db=${ui.db}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(f.name)}&actor=tracker/ui&caption=${encodeURIComponent(caption)}`, { method:"POST", body: f });
+  const j = await r.json();
+  if(!j.ok){ toast(`Upload failed: ${j.err||"unknown"}`, true); return; }
+  toast("Screenshot attached ✓");
+  input.value="";
+  await load(true);
+  renderDetail(id);
+}
+async function writeAct(op, id){
+  let body = { id };
+  if(op==="close"){ const reason = prompt(`Close ${id} — reason (optional):`); if(reason===null) return; body.reason = reason; }
+  if(!confirm(`${op} ${id} on the live DB?`)) return;
+  await apiWrite(op, body);
+}
+
+function renderAudit(){
+  // Backfill audit (Paul: "situations where things haven't landed but issues are closed")
+  // "landed" = a SHA reachable from origin/main; "branch-only" = real commit, never merged.
+  const closed = issues.filter(i=>i.status==="closed");
+  const landed = closed.filter(i=>i._landed?.linked);
+  const branchOnly = closed.filter(i=>i._landed && !i._landed.linked && i._landed.branchOnly.length);
+  const nothing = closed.filter(i=>i._landed && !i._landed.linked && !i._landed.branchOnly.length);
+  const unlanded = [...branchOnly, ...nothing].sort((a,b)=>(b.closed_at||"").localeCompare(a.closed_at||""));
+  const row=(i)=>`<div class="issue closed-row" onclick="navTo('${i.id}')">
+      <div class="title">${esc(i.title)}</div>
+      <div class="meta"><span>${i.id}</span>${landedChip(i)}<span>closed ${ago(i.closed_at)}</span>${i.close_reason?`<span style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.close_reason.slice(0,80))}</span>`:""}</div>
+    </div>`;
+  document.getElementById("app").innerHTML = controls() +
+    `<div class="count">Closed: ${closed.length} · 🔗 landed on origin/main: ${landed.length} · <span style="color:var(--red)">⛓ branch-only (closed, never merged): ${branchOnly.length}</span> · <span style="color:var(--amber)">no landing ref at all: ${nothing.length}</span></div>
+     <div class="issue" style="cursor:default;border-left:3px solid var(--red)"><b>Backfill audit — closed but never landed</b><div class="meta">SHAs from close_reason (MERGED/LANDED @ markers) + last 3 comments, verified against local git; “landed” = ancestor of origin/main <i>as of last fetch</i>. Branch-only rows are work marked closed whose commits never merged — Paul's “haven't landed but closed”.</div></div>` +
+     (branchOnly.length?`<h3 style="margin:12px 0 6px;font-size:14px;color:var(--red)">⛓ Branch-only — candidate commits never merged (${branchOnly.length})</h3>`+branchOnly.map(row).join(""):"") +
+     (nothing.length?`<h3 style="margin:12px 0 6px;font-size:14px;color:var(--amber)">⚠ No landing ref (${nothing.length})</h3>`+nothing.slice(0,150).map(row).join("")+(nothing.length>150?`<div class="count">…and ${nothing.length-150} more</div>`:""):"" );
+}
+
+function render(){
+  if(route.view==="detail") return renderDetail(route.id);
+  if(ui.view==="kanban") return renderKanban();
+  if(ui.view==="audit") return renderAudit();
+  renderList();
+}
+// Hash routing so the BROWSER BACK BUTTON works: #/issue/<id> ↔ #list
+function nav(to){ location.hash = to==="list" ? "#list" : `#/issue/${encodeURIComponent(to)}`; }
+function navTo(id){ nav(id); }
+window.addEventListener("hashchange", ()=>{
+  const h = location.hash;
+  const m = h.match(/^#\/issue\/(.+)$/);
+  route = m ? { view:"detail", id:decodeURIComponent(m[1]) } : { view:"list" };
+  render(); if(route.view==="list") load(false);
+});
+// boot
+(function(){ const m = location.hash.match(/^#\/issue\/(.+)$/);
+  route = m ? { view:"detail", id:decodeURIComponent(m[1]) } : { view:"list" };
+  load(true); })();
+</script>
+</body>
+</html>
