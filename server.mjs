@@ -255,6 +255,20 @@ const WRITE_WHITELIST = {
   },
 };
 
+// Debounced auto-commit of the audit log (append-only evidence in git, per coord).
+let commitTimer = null;
+function auditCommit() {
+  if (commitTimer) return;
+  commitTimer = setTimeout(() => {
+    commitTimer = null;
+    const dir = new URL(".", import.meta.url).pathname;
+    execFile("git", ["-C", dir, "add", "writes-audit.jsonl"], (err) => {
+      if (err) return console.error("audit commit add:", err.message);
+      execFile("git", ["-C", dir, "commit", "-q", "-m", `audit log @ ${new Date().toISOString()}`], () => {});
+    });
+  }, 30_000);
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   try {
@@ -279,6 +293,7 @@ const server = http.createServer(async (req, res) => {
       const text = `${caption ? caption + "\n\n" : ""}![${name}](/uploads/${file})`;
       const r = await WRITE_WHITELIST.comment(db, { id, text, actor });
       cache.delete(db);
+      auditCommit();
       res.writeHead(r.ok ? 200 : 500, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: r.ok, err: r.err, file }));
       return;
@@ -310,6 +325,7 @@ const server = http.createServer(async (req, res) => {
       }
       const r = await fn(db, b);
       cache.delete(db); // next read is fresh
+      auditCommit();
       res.writeHead(r.ok ? 200 : 500, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: r.ok, err: r.err, results: r.results, output: (r.stdout || r.stderr || "").slice(0, 2000) }));
       return;

@@ -3,92 +3,287 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Beads</title>
 <style>
-  :root { --bg:#0d1117; --fg:#e6edf3; --mut:#9aa4ae; --acc:#58a6ff; --brd:#30363d; --card:#161b22; --code:#0a0e14; --green:#4ec994; --amber:#e3b341; --red:#ff7b72; --grey:#6e7681; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { font:15px/1.6 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg); padding:20px; }
-  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
-  h1 { font-size:20px; }
-  .upd { color:var(--mut); font-size:12px; }
-  button { background:var(--card); border:1px solid var(--brd); border-radius:6px; color:var(--fg); padding:4px 12px; cursor:pointer; font-size:13px; }
-  button:hover { border-color:var(--acc); }
-  button.primary { background:#1f6feb33; border-color:#1f6feb; }
-  .controls { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; align-items:center; }
-  input, select { background:var(--card); border:1px solid var(--brd); border-radius:6px; color:var(--fg); padding:6px 10px; font-size:13px; }
-  input[type="text"] { min-width:200px; flex:1; }
-  .seg { display:inline-flex; border:1px solid var(--brd); border-radius:6px; overflow:hidden; }
-  .seg button { border:none; border-radius:0; }
-  .seg button.on { background:#1f6feb33; color:var(--acc); }
-  .count { color:var(--mut); font-size:13px; margin-bottom:8px; }
-  .issue { background:var(--card); border:1px solid var(--brd); border-radius:8px; padding:10px 14px; margin-bottom:8px; cursor:pointer; }
-  .issue:hover { border-color:var(--acc); }
-  .issue.master { border-left:3px solid var(--acc); }
-  .issue.child { margin-left:28px; margin-bottom:4px; padding:6px 12px; }
-  .issue.closed-row { opacity:.45; }
-  .issue .title { font-weight:600; line-height:1.4; }
-  .issue.child .title { font-weight:400; font-size:14px; }
-  .issue .meta { color:var(--mut); font-size:12px; margin-top:4px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .badge { display:inline-block; border-radius:12px; padding:1px 8px; font-size:11px; font-weight:600; white-space:nowrap; }
-  .p0 { background:#f8514922; color:#ff7b72; } .p1 { background:#d2992222; color:#e3b341; }
-  .p2 { background:#58a6ff22; color:#79c0ff; } .p3, .p4 { background:#8b949e22; color:#adbac7; }
-  .open { background:#3fb95022; color:#4ec994; } .closed { background:#8b949e22; color:#8b949e; }
-  .in_progress { background:#d2992222; color:#e3b341; }
-  .dep { background:#bc8cff22; color:#d2a8ff; cursor:pointer; }
-  .blocked { background:#f8514922; color:#ff7b72; cursor:pointer; }
-  .detail { max-width:900px; }
-  .detail h2 { font-size:18px; line-height:1.4; margin:10px 0 8px; }
-  .desc { background:var(--card); border:1px solid var(--brd); border-radius:8px; padding:16px; margin-top:12px; overflow-wrap:break-word; }
-  .desc h1,.desc h2,.desc h3 { margin:14px 0 6px; font-size:15px; }
-  .desc p { margin:8px 0; }
-  .desc ul,.desc ol { margin:8px 0 8px 22px; }
-  .desc li { margin:3px 0; }
-  .desc code { background:var(--code); border:1px solid var(--brd); border-radius:4px; padding:1px 5px; font-size:13px; }
-  .desc pre { background:var(--code); border:1px solid var(--brd); border-radius:6px; padding:10px; overflow-x:auto; margin:8px 0; }
-  .desc pre code { background:none; border:none; padding:0; }
-  .desc a { color:var(--acc); }
-  .comments { margin-top:12px; }
-  .comment { background:var(--card); border:1px solid var(--brd); border-left:3px solid var(--acc); border-radius:6px; padding:10px 14px; margin-bottom:8px; }
-  .comment .who { color:var(--mut); font-size:12px; margin-bottom:4px; }
-  .addc { display:flex; gap:8px; margin-top:10px; }
-  .addc textarea { flex:1; min-height:64px; background:var(--card); border:1px solid var(--brd); border-radius:6px; color:var(--fg); padding:8px 10px; font:inherit; font-size:13px; }
-  .depsec { margin-top:12px; }
-  .depsec .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0; font-size:13px; }
-  .depsec .row a, .depsec .row span.lnk { color:var(--acc); cursor:pointer; }
-  .back { margin-bottom:12px; }
-  /* kanban */
-  .kanban { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; align-items:start; }
-  @media (max-width:900px){ .kanban{grid-template-columns:1fr;} }
-  .kcol { background:#01040966; border:1px solid var(--brd); border-radius:8px; padding:8px; }
-  .kcol h3 { font-size:13px; color:var(--mut); text-transform:uppercase; letter-spacing:.06em; margin:4px 6px 8px; }
-  .kcard { background:var(--card); border:1px solid var(--brd); border-radius:6px; padding:8px 10px; margin-bottom:6px; cursor:pointer; font-size:13px; }
-  .kcard:hover { border-color:var(--acc); }
-  .kcard .t { font-weight:600; line-height:1.35; }
-  .kcard.closed-card { opacity:.5; }
-  .toast { position:fixed; bottom:16px; right:16px; background:var(--card); border:1px solid var(--brd); border-radius:8px; padding:10px 16px; font-size:13px; box-shadow:0 4px 16px #0008; opacity:0; transition:opacity .2s; pointer-events:none; max-width:420px; }
-  .toast.show { opacity:1; }
-  .err { color:var(--red); }
-  /* selection + queue bar (agent queue rd94.5) */
-  .selbox { transform:scale(1.15); margin-right:8px; cursor:pointer; vertical-align:-2px; }
-  .issue.selected, .kcard.selected { border-color:#bc8cff; background:#bc8cff14; }
-  .qbar { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--card); border:1px solid #bc8cff66; border-radius:10px; padding:10px 14px; display:flex; gap:8px; align-items:center; box-shadow:0 6px 24px #000a; z-index:10; flex-wrap:wrap; max-width:92vw; }
-  .qbar input { width:180px; }
-  .qbar .n { color:#d2a8ff; font-weight:600; }
-  /* review/report-style comments (rd94.4) */
-  .comment.review { border-left-color:#bc8cff; background:#bc8cff0d; }
-  .comment.review .who::before { content:"⌘ "; color:#d2a8ff; }
-  .anchor { color:var(--grey); font-size:11px; text-decoration:none; margin-left:6px; opacity:0; }
-  .comment:hover .anchor { opacity:1; }
+  :root {
+    color-scheme: dark;
+    --bg: oklch(16% 0.014 265);
+    --surface: oklch(20% 0.016 265);
+    --surface-2: oklch(24% 0.018 265);
+    --border: oklch(30% 0.02 265);
+    --border-soft: oklch(26% 0.018 265);
+    --text: oklch(93% 0.008 265);
+    --text-2: oklch(72% 0.014 265);
+    --text-3: oklch(56% 0.014 265);
+    --accent: oklch(72% 0.13 245);
+    --accent-soft: oklch(72% 0.13 245 / .16);
+    --ok: oklch(78% 0.15 160);
+    --ok-soft: oklch(78% 0.15 160 / .14);
+    --warn: oklch(80% 0.14 85);
+    --warn-soft: oklch(80% 0.14 85 / .13);
+    --bad: oklch(70% 0.18 25);
+    --bad-soft: oklch(70% 0.18 25 / .15);
+    --vio: oklch(76% 0.12 300);
+    --vio-soft: oklch(76% 0.12 300 / .15);
+    --r-sm: 7px; --r-md: 10px; --r-lg: 14px;
+    --sh-1: 0 1px 2px oklch(0% 0 0 / .3);
+    --sh-2: 0 6px 20px oklch(0% 0 0 / .35);
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+    accent-color: var(--accent);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scrollbar-gutter: stable; }
+  body {
+    font: 14.5px/1.55 var(--font);
+    background:
+      radial-gradient(1100px 500px at 85% -10%, oklch(26% 0.05 265 / .5), transparent 60%),
+      radial-gradient(900px 420px at -10% 0%, oklch(24% 0.04 300 / .35), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  ::selection { background: var(--accent-soft); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  /* ---------- shell ---------- */
+  header.bar {
+    position: sticky; top: 0; z-index: 40;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    background: color-mix(in oklab, var(--bg) 72%, transparent);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .bar-in { max-width: 1240px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
+  .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+  .liveline { display: flex; align-items: center; gap: 7px; color: var(--text-3); font-size: 12.5px; }
+  .liveline .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .bar-in .grow { flex: 1; }
+
+  main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 90px; }
+
+  /* ---------- controls ---------- */
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .search { position: relative; flex: 1; min-width: 220px; }
+  .search input {
+    width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
+    padding: 8px 44px 8px 34px; transition: border-color .15s, box-shadow .15s;
+  }
+  .search input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .search .icon { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--text-3); pointer-events: none; }
+  .search kbd {
+    position: absolute; right: 10px; top: 50%; translate: 0 -50%;
+    font: 11px var(--mono); color: var(--text-3); border: 1px solid var(--border);
+    border-radius: 5px; padding: 1px 6px; background: var(--surface-2);
+  }
+  select, .controls input[type="text"] {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px;
+  }
+  select:focus { outline: none; border-color: var(--accent); }
+  .btn {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
+    padding: 8px 14px; font-weight: 500; transition: border-color .15s, background .15s, translate .15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent-soft); border-color: color-mix(in oklab, var(--accent) 55%, transparent); color: var(--accent); }
+  .btn.primary:hover { background: color-mix(in oklab, var(--accent-soft) 70%, var(--accent) 12%); }
+  .btn:active { translate: 0 1px; }
+  .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 3px; gap: 2px; }
+  .seg button { border: none; background: transparent; border-radius: 8px; padding: 6px 14px; color: var(--text-2); font-weight: 500; }
+  .seg button.on { background: var(--surface-2); color: var(--text); box-shadow: var(--sh-1), inset 0 0 0 1px var(--border); }
+  .seg button:hover:not(.on) { color: var(--text); }
+
+  .count { color: var(--text-3); font-size: 13px; margin-bottom: 12px; }
+  .count b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------- badges ---------- */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; border-radius: 999px;
+    padding: 2px 9px; font-size: 11px; font-weight: 600; white-space: nowrap; line-height: 1.5;
+    background: var(--surface-2); color: var(--text-2); border: 1px solid transparent;
+  }
+  .badge .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .b-p0 { background: var(--bad-soft); color: var(--bad); } .b-p1 { background: var(--warn-soft); color: var(--warn); }
+  .b-p2 { background: var(--accent-soft); color: var(--accent); } .b-p3, .b-p4 { background: var(--surface-2); color: var(--text-3); }
+  .b-open { background: var(--ok-soft); color: var(--ok); }
+  .b-in_progress { background: var(--warn-soft); color: var(--warn); }
+  .b-closed { background: var(--surface-2); color: var(--text-3); }
+  .b-dep { background: var(--vio-soft); color: var(--vio); cursor: pointer; }
+  .b-dep:hover { border-color: var(--vio); }
+  .b-blocked { background: var(--bad-soft); color: var(--bad); cursor: pointer; }
+  .b-blocked:hover { border-color: var(--bad); }
+  .b-landed { background: var(--ok-soft); color: var(--ok); }
+  .b-id { font-family: var(--mono); font-size: 11px; color: var(--text-3); background: none; border: none; padding: 2px 0; }
+
+  /* ---------- list ---------- */
+  .issue {
+    background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--r-md);
+    padding: 12px 16px; margin-bottom: 7px; cursor: pointer; position: relative;
+    transition: border-color .15s, translate .15s, box-shadow .15s, background .15s;
+  }
+  .issue:hover { border-color: var(--border); translate: 0 -1px; box-shadow: var(--sh-2); }
+  .issue.master { border-left: 3px solid var(--accent); }
+  .issue.child { margin-left: 30px; padding: 8px 14px; }
+  .issue.child::before {
+    content: ""; position: absolute; left: -16px; top: -8px; bottom: 50%;
+    width: 14px; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    border-bottom-left-radius: 8px;
+  }
+  .issue.closed-row { opacity: .42; }
+  .issue.closed-row:hover { opacity: .8; }
+  .issue.selected { border-color: var(--vio); background: var(--vio-soft); }
+  .issue .title { font-weight: 600; line-height: 1.4; letter-spacing: -.005em; }
+  .issue.child .title { font-weight: 450; font-size: 13.5px; }
+  .issue .meta { color: var(--text-3); font-size: 12px; margin-top: 5px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .issue .meta .age { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+  /* ---------- kanban ---------- */
+  .kanban { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 920px) { .kanban { grid-template-columns: 1fr; } }
+  .kcol {
+    background: color-mix(in oklab, var(--surface) 55%, transparent);
+    border: 1px solid var(--border-soft); border-radius: var(--r-lg); padding: 10px;
+    min-height: 120px; transition: border-color .15s, background .15s;
+  }
+  .kcol.drop { border-color: var(--accent); background: var(--accent-soft); }
+  .kcol h3 {
+    font-size: 11.5px; color: var(--text-2); text-transform: uppercase; letter-spacing: .08em;
+    margin: 2px 6px 10px; display: flex; align-items: center; gap: 8px;
+  }
+  .kcol h3 .n { background: var(--surface-2); border-radius: 999px; padding: 0 8px; font-size: 11px; color: var(--text-3); }
+  .kcol.c-open h3 .d { color: var(--ok); } .kcol.c-in_progress h3 .d { color: var(--warn); } .kcol.c-closed h3 .d { color: var(--text-3); }
+  .kcol h3 .d { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .kcard {
+    background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--r-md);
+    padding: 9px 12px; margin-bottom: 7px; cursor: grab; font-size: 13px;
+    transition: border-color .15s, translate .15s, box-shadow .15s;
+  }
+  .kcard:hover { border-color: var(--border); translate: 0 -1px; box-shadow: var(--sh-2); }
+  .kcard:active { cursor: grabbing; }
+  .kcard.dragging { opacity: .4; }
+  .kcard .t { font-weight: 600; line-height: 1.35; }
+  .kcard .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--text-3); align-items: center; }
+  .kcard.closed-card { opacity: .55; }
+
+  /* ---------- stat cards (audit) ---------- */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--r-md); padding: 14px 16px; }
+  .stat .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .stat .l { color: var(--text-3); font-size: 12px; margin-top: 2px; }
+  .stat.s-ok .v { color: var(--ok); } .stat.s-bad .v { color: var(--bad); } .stat.s-warn .v { color: var(--warn); }
+
+  h3.sec { margin: 18px 0 8px; font-size: 13.5px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
+  h3.sec.red { color: var(--bad); } h3.sec.amber { color: var(--warn); }
+
+  /* ---------- detail ---------- */
+  .back { margin-bottom: 14px; }
+  .detail { max-width: 920px; }
+  .dhead { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--r-lg); padding: 20px 22px; }
+  .dhead .top { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .dhead h2 { font-size: 19px; line-height: 1.35; letter-spacing: -.01em; margin: 4px 0 10px; }
+  .dhead .mono { font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+  .dactions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .panel {
+    border-radius: var(--r-md); padding: 12px 16px; margin-top: 12px; font-size: 13px;
+    border: 1px solid var(--border-soft); background: var(--surface);
+  }
+  .panel.ok { border-color: color-mix(in oklab, var(--ok) 35%, transparent); }
+  .panel.bad { border-color: color-mix(in oklab, var(--bad) 35%, transparent); }
+  .panel b.t { font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+  .panel .row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin: 6px 0 0; }
+  .panel a { color: var(--accent); font-family: var(--mono); font-size: 12px; }
+  .panel .mut { color: var(--text-3); font-size: 12px; }
+  .depsec { margin-top: 12px; }
+  .depsec .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0; font-size: 13px; }
+  .depsec .row .lnk { color: var(--accent); cursor: pointer; font-family: var(--mono); font-size: 12px; }
+  .desc {
+    background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--r-lg);
+    padding: 18px 20px; margin-top: 12px; overflow-wrap: break-word;
+  }
+  .desc h1,.desc h2,.desc h3 { margin: 14px 0 6px; font-size: 15px; }
+  .desc p { margin: 8px 0; } .desc ul,.desc ol { margin: 8px 0 8px 22px; } .desc li { margin: 3px 0; }
+  .desc code { background: oklch(13% 0.012 265); border: 1px solid var(--border-soft); border-radius: 4px; padding: 1px 5px; font: 12.5px var(--mono); }
+  .desc pre { background: oklch(13% 0.012 265); border: 1px solid var(--border-soft); border-radius: var(--r-md); padding: 12px; overflow-x: auto; margin: 8px 0; }
+  .desc pre code { background: none; border: none; padding: 0; }
+  .desc a { color: var(--accent); }
+
+  .comments { margin-top: 18px; }
+  .comments h3 { font-size: 14px; margin-bottom: 10px; color: var(--text-2); }
+  .comment {
+    background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--r-md);
+    padding: 12px 16px; margin-bottom: 8px;
+  }
+  .comment .who { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 12px; margin-bottom: 6px; }
+  .comment .ava {
+    width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface-2); color: var(--text-2); font-size: 10px; font-weight: 700; flex: none;
+  }
+  .comment .anchor { color: var(--text-3); font-size: 11px; text-decoration: none; opacity: 0; transition: opacity .15s; }
+  .comment:hover .anchor { opacity: 1; }
+  .comment.review { border-left: 3px solid var(--vio); background: linear-gradient(to right, var(--vio-soft), var(--surface) 30%); }
+  .comment img { max-width: 100%; max-height: 460px; border: 1px solid var(--border); border-radius: var(--r-md); margin: 8px 0 2px; display: block; }
+  .addc { display: flex; gap: 10px; margin-top: 12px; align-items: stretch; }
+  .addc textarea {
+    flex: 1; min-height: 68px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-md); padding: 10px 12px; resize: vertical; font-size: 13px;
+  }
+  .addc textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .addc .side { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+  .addc input[type="file"] { font-size: 11px; max-width: 190px; color: var(--text-3); }
+
+  /* ---------- queue bar ---------- */
+  .qbar {
+    position: fixed; bottom: 18px; left: 50%; translate: -50% 0;
+    background: color-mix(in oklab, var(--surface) 88%, transparent);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid color-mix(in oklab, var(--vio) 45%, transparent); border-radius: var(--r-lg);
+    padding: 11px 16px; display: flex; gap: 10px; align-items: center; box-shadow: var(--sh-2);
+    z-index: 50; flex-wrap: wrap; max-width: 92vw;
+    animation: rise .18s ease-out;
+  }
+  @keyframes rise { from { translate: -50% 8px; opacity: 0; } to { translate: -50% 0; opacity: 1; } }
+  .qbar input { width: 200px; background: var(--surface-2); }
+  .qbar .n { color: var(--vio); font-weight: 700; }
+
+  /* ---------- toast ---------- */
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; z-index: 60;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md);
+    padding: 11px 16px; font-size: 13px; box-shadow: var(--sh-2);
+    opacity: 0; translate: 0 6px; transition: opacity .2s, translate .2s; pointer-events: none; max-width: 440px;
+  }
+  .toast.show { opacity: 1; translate: 0 0; }
+  .err { color: var(--bad); }
+
+  /* ---------- states ---------- */
+  .skel { height: 58px; border-radius: var(--r-md); margin-bottom: 8px; background: linear-gradient(100deg, var(--surface) 40%, var(--surface-2) 50%, var(--surface) 60%); background-size: 200% 100%; animation: shine 1.3s linear infinite; }
+  @keyframes shine { to { background-position: -200% 0; } }
+  .empty { text-align: center; color: var(--text-3); padding: 48px 20px; }
+  .empty .big { font-size: 30px; margin-bottom: 8px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+  .viewswap { animation: fadein .14s ease-out; }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Beads</h1>
-  <span class="upd" id="upd"></span>
-  <button onclick="load(true)">Refresh</button>
+<header class="bar">
+  <div class="bar-in">
+    <div class="brand"><span class="dot"></span>Beads</div>
+    <div class="liveline"><span class="pulse"></span><span id="upd">loading…</span></div>
+    <div class="grow"></div>
+    <button class="btn" onclick="load(true)" title="Reload from the live DB">↻ Refresh</button>
+  </div>
 </header>
-<div id="app"></div>
-<div class="toast" id="toast"></div>
+<main>
+  <div id="app"></div>
+</main>
+<div class="toast" id="toast" role="status"></div>
 <script>
 const DBS = { cap:"chrome-agent-platform", journal:"journal" };
 let issues = [], route = { view:"list" }, refreshTimer = null;
@@ -103,7 +298,7 @@ function md(s){
   h = h.replace(/`([^`\n]+)`/g, "<code>$1</code>");
   // internal upload images only (rd94.7) — external URLs are NOT rendered
   h = h.replace(/!\[([^\]\n]*)\]\((\/uploads\/[a-zA-Z0-9._-]+)\)/g,
-    (m,alt,src)=>`<a href="${src}" target="_blank"><img src="${src}" alt="${alt}" style="max-width:100%;max-height:420px;border:1px solid var(--brd);border-radius:6px;margin:6px 0" loading="lazy"></a>`);
+    (m,alt,src)=>`<a href="${src}" target="_blank"><img src="${src}" alt="${alt}" loading="lazy"></a>`);
   h = h.replace(/^###### (.*)$/gm,"<h3>$1</h3>").replace(/^##### (.*)$/gm,"<h3>$1</h3>")
        .replace(/^#### (.*)$/gm,"<h3>$1</h3>").replace(/^### (.*)$/gm,"<h3>$1</h3>")
        .replace(/^## (.*)$/gm,"<h2>$1</h2>").replace(/^# (.*)$/gm,"<h2>$1</h2>");
@@ -118,34 +313,22 @@ function ago(iso){ if(!iso) return ""; const s=(Date.now()-new Date(iso))/1000;
 function toast(msg, isErr){ const t=document.getElementById("toast");
   t.innerHTML = (isErr?"<span class='err'>":"")+esc(msg)+(isErr?"</span>":"");
   t.classList.add("show"); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("show"), 4000); }
-const byId = () => new Map(issues.map(i=>[i.id,i]));
+const shortId = (id) => id.replace(/^chrome-agent-platform-/,"");
 
 async function load(manual){
   const db = ui.db;
   const r = await fetch(`/api/issues?db=${db}`);
   issues = await r.json();
-  document.getElementById("upd").textContent = `${issues.length} beads · ${DBS[db]} · updated ${new Date().toLocaleTimeString()}`;
+  document.getElementById("upd").textContent = `${issues.length} beads · ${DBS[db]} · synced ${new Date().toLocaleTimeString()}`;
   render();
   clearTimeout(refreshTimer); refreshTimer = setTimeout(()=>load(false), 30000);
 }
-
-function matches(i){
-  if(ui.st && !statusMatch(i.status, ui.st)) {
-    // open-filter shows closed DEPENDENTS of visible issues, greyed (Paul req #1)
-    if (!(ui.st === "open" && i.status === "closed" && closedDependentOfVisible.has(i.id))) return false;
-  }
-  if(ui.pr && String(i.priority) !== ui.pr) return false;
-  if(ui.q){ const hay=(i.title+" "+(i.description||"")+" "+(i.labels||[]).join(" ")).toLowerCase(); if(!hay.includes(ui.q)) return false; }
-  return true;
-}
-let closedDependentOfVisible = new Set();
 
 // "open" means not closed and not deferred — in-progress/blocked work is still open work
 function statusMatch(status, filter){
   if(filter === "open") return !["closed","deferred"].includes(status);
   return status === filter;
 }
-
 function computeVisible(){
   const strict = issues.filter(i=>{
     if(ui.st && !statusMatch(i.status, ui.st)) return false;
@@ -156,7 +339,6 @@ function computeVisible(){
   const strictIds = new Set(strict.map(i=>i.id));
   closedDependentOfVisible = new Set();
   if(ui.st === "open"){
-    // closed issues whose parent (or blocker) is strictly visible → shown greyed
     for(const i of issues){
       if(i.status !== "closed") continue;
       const linked = [...(i._parents||[]), ...(i._deps?.blockedBy||[]), ...(i._deps?.blocks||[])];
@@ -165,8 +347,8 @@ function computeVisible(){
   }
   return issues.filter(i=>strictIds.has(i.id) || closedDependentOfVisible.has(i.id));
 }
+let closedDependentOfVisible = new Set();
 function isGreyed(i){ return i.status==="closed" && ui.st==="open" && closedDependentOfVisible.has(i.id); }
-
 function mastersOf(visible){
   const vis = new Set(visible.map(i=>i.id));
   return visible.filter(i=> !(i._parents||[]).some(p=>vis.has(p)) );
@@ -180,69 +362,59 @@ function depChips(i){
   const d = i._deps||{};
   const chips = [];
   const openBlocked = (i._openBlockedBy||[]).length;
-  if(d.blockedBy.length) chips.push(`<span class="badge blocked" title="blocked by: ${esc(d.blockedBy.join(", "))}" onclick="event.stopPropagation();navTo('${d.blockedBy[0]}')">⛔ blocked-by ${d.blockedBy.length}${openBlocked?` (${openBlocked} open)`:''}</span>`);
-  if(d.blocks.length) chips.push(`<span class="badge dep" title="blocks: ${esc(d.blocks.join(", "))}">🛡 blocks ${d.blocks.length}</span>`);
-  if((i._children||[]).length) chips.push(`<span class="badge dep" title="children: ${esc(i._children.join(", "))}">☰ ${i._children.length} children</span>`);
-  if(d.related.length) chips.push(`<span class="badge dep" title="related: ${esc(d.related.join(", "))}">↔ ${d.related.length}</span>`);
-  if(d.discoveredFrom.length) chips.push(`<span class="badge dep" style="opacity:.75" title="discovered-from: ${esc(d.discoveredFrom.join(", "))}">⤷ ${d.discoveredFrom.length}</span>`);
+  if(d.blockedBy.length) chips.push(`<span class="badge b-blocked" title="blocked by: ${esc(d.blockedBy.join(", "))}" onclick="event.stopPropagation();navTo('${d.blockedBy[0]}')">⛔ blocked-by ${d.blockedBy.length}${openBlocked?` · ${openBlocked} open`:''}</span>`);
+  if(d.blocks.length) chips.push(`<span class="badge b-dep" title="blocks: ${esc(d.blocks.join(", "))}">🛡 blocks ${d.blocks.length}</span>`);
+  if((i._children||[]).length) chips.push(`<span class="badge b-dep" title="children: ${esc(i._children.join(", "))}">☰ ${i._children.length}</span>`);
+  if(d.related.length) chips.push(`<span class="badge b-dep" title="related: ${esc(d.related.join(", "))}">↔ ${d.related.length}</span>`);
+  if(d.discoveredFrom.length) chips.push(`<span class="badge b-dep" style="opacity:.8" title="discovered-from: ${esc(d.discoveredFrom.join(", "))}">⤷ ${d.discoveredFrom.length}</span>`);
   return chips.join("");
 }
-
 function landedChip(i){
   const L=i._landed; if(!L) return "";
-  if(L.linked) return `<span class="badge open" title="landing commits on origin/main: ${esc(L.commits.map(c=>c.sha.slice(0,10)).join(", "))}">🔗 landed${L.merged?" (MERGED @ "+L.merged.sha.slice(0,7)+")":""}</span>`;
-  if(L.branchOnly.length) return `<span class="badge" style="background:#f8514922;color:#ff7b72" title="real commits exist but none on origin/main: ${esc(L.branchOnly.map(c=>c.sha.slice(0,10)).join(", "))}">⛓ branch-only${L.merged?" (marked MERGED @"+L.merged.sha.slice(0,7)+"!)":""}</span>`;
-  return `<span class="badge blocked" title="closed with no verifiable landing commit${L.unverified.length?" — unverifiable refs: "+esc(L.unverified.join(", ")):""}">⚠ unlanded?</span>`;
+  if(L.linked) return `<span class="badge b-landed" title="landing commits on origin/main: ${esc(L.commits.map(c=>c.sha.slice(0,10)).join(", "))}">🔗 landed${L.merged?" · "+L.merged.sha.slice(0,7):""}</span>`;
+  if(L.branchOnly.length) return `<span class="badge b-blocked" title="real commits exist but none on origin/main: ${esc(L.branchOnly.map(c=>c.sha.slice(0,10)).join(", "))}">⛓ branch-only</span>`;
+  return `<span class="badge b-blocked" style="cursor:default" title="closed with no verifiable landing commit${L.unverified.length?" — unverifiable refs: "+esc(L.unverified.join(", ")):""}">⚠ unlanded?</span>`;
 }
-
-function issueRow(i, child){
-  const grey = isGreyed(i);
-  const sel = ui.select ? `<input type="checkbox" class="selbox" ${selection.has(i.id)?"checked":""} onclick="toggleSel('${i.id}', this.checked)">` : "";
-  return `<div class="issue ${child?"child":"master"} ${grey?"closed-row":""} ${selection.has(i.id)?"selected":""}" onclick="navTo('${i.id}')">
-    <div class="title">${sel}${grey?"✓ ":""}${esc(i.title)}</div>
-    <div class="meta">
-      <span class="badge p${i.priority}">P${i.priority}</span>
-      <span class="badge ${i.status}">${i.status.replace("_"," ")}</span>
-      <span>${i.id}</span>
-      ${i.status==="closed"?landedChip(i):""}
-      ${depChips(i)}
-      <span style="margin-left:auto">${ago(i.updated_at)}</span>
-    </div>
-  </div>`;
-}
+const stLabel = (s) => s.replace("_"," ");
+const stBadge = (i) => `<span class="badge b-${i.status}"><span class="d"></span>${stLabel(i.status)}</span>`;
+const pBadge = (i) => `<span class="badge b-p${i.priority}">P${i.priority}</span>`;
+const ava = (name) => { const n=(name||"?").trim(); return `<span class="ava">${esc(n.slice(0,1).toUpperCase())}</span>`; };
 
 function controls(){
   return `<div class="controls">
-    <input type="text" id="q" placeholder="Search…" value="${esc(ui.q)}" oninput="onFilter('q',this.value)">
-    <select id="status" onchange="onFilter('st',this.value)">
+    <div class="search">
+      <span class="icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+      <input type="text" id="q" placeholder="Search titles, bodies, labels…" value="${esc(ui.q)}" oninput="onFilter('q',this.value)">
+      <kbd>/</kbd>
+    </div>
+    <select id="status" onchange="onFilter('st',this.value)" title="Status">
       <option value="open"${ui.st==="open"?" selected":""}>Open (default)</option>
       <option value=""${ui.st===""?" selected":""}>All statuses</option>
       <option value="in_progress"${ui.st==="in_progress"?" selected":""}>In progress</option>
       <option value="closed"${ui.st==="closed"?" selected":""}>Closed</option>
     </select>
-    <select id="prio" onchange="onFilter('pr',this.value)">
+    <select id="prio" onchange="onFilter('pr',this.value)" title="Priority">
       <option value=""${ui.pr===""?" selected":""}>All priorities</option>
       ${[0,1,2,3,4].map(p=>`<option value="${p}"${ui.pr===String(p)?" selected":""}>P${p}</option>`).join("")}
     </select>
-    <select id="db" onchange="onFilter('db',this.value)">
+    <select id="db" onchange="onFilter('db',this.value)" title="Database">
       ${Object.entries(DBS).map(([k,v])=>`<option value="${k}"${ui.db===k?" selected":""}>${v}</option>`).join("")}
     </select>
-    <span class="seg">
+    <span class="seg" role="tablist">
       <button class="${ui.view==='list'?'on':''}" onclick="setView('list')">List</button>
       <button class="${ui.view==='kanban'?'on':''}" onclick="setView('kanban')">Kanban</button>
       <button class="${ui.view==='audit'?'on':''}" onclick="setView('audit')">Audit</button>
     </span>
-    <button class="${ui.select?'primary':''}" onclick="toggleSelect()">${ui.select?'✓ Selecting':'Queue…'}</button>
+    <button class="btn ${ui.select?'primary':''}" onclick="toggleSelect()">${ui.select?'✓ Selecting':'Queue…'}</button>
   </div>` + qbar();
 }
-
 function qbar(){
   if(!ui.select || selection.size===0) return "";
   return `<div class="qbar">
     <span class="n">${selection.size} selected</span>
     <input type="text" id="agent" placeholder="agent name (e.g. cap-flash-a)">
-    <button class="primary" onclick="dispatchQueue()">Dispatch</button>
-    <button onclick="selection.clear();render()">Clear</button>
+    <button class="btn primary" onclick="dispatchQueue()">Dispatch</button>
+    <button class="btn" onclick="selection.clear();render()">Clear</button>
   </div>`;
 }
 function toggleSelect(){ ui.select=!ui.select; if(!ui.select) selection.clear(); render(); }
@@ -262,18 +434,36 @@ async function dispatchQueue(){
   await load(true);
 }
 
+function issueRow(i, child){
+  const grey = isGreyed(i);
+  const sel = ui.select ? `<input type="checkbox" class="selbox" style="accent-color:var(--vio)" ${selection.has(i.id)?"checked":""} onclick="toggleSel('${i.id}', this.checked)">` : "";
+  return `<div class="issue ${child?"child":"master"} ${grey?"closed-row":""} ${selection.has(i.id)?"selected":""}" onclick="navTo('${i.id}')">
+    <div class="title">${sel}${grey?"✓ ":""}${esc(i.title)}</div>
+    <div class="meta">
+      ${pBadge(i)}${stBadge(i)}
+      <span class="b-id">${i.id}</span>
+      ${i.status==="closed"?landedChip(i):""}
+      ${depChips(i)}
+      <span class="age">${ago(i.updated_at)}</span>
+    </div>
+  </div>`;
+}
+
 function renderList(){
   const visible = computeVisible();
   const masters = mastersOf(visible);
   masters.sort((a,b)=>(a.priority-b.priority) || (a.id>b.id?1:-1));
-  const shownCount = visible.length;
   const greyNote = closedDependentOfVisible.size ? ` · <span title="closed dependents of visible open issues are shown greyed, not hidden">${closedDependentOfVisible.size} closed dependent${closedDependentOfVisible.size>1?"s":""} shown greyed</span>` : "";
   document.getElementById("app").innerHTML = controls() +
-    `<div class="count">${shownCount} of ${issues.length} beads${greyNote}</div>` +
-    masters.map(i=>{
+    `<div class="viewswap"><div class="count"><b>${masters.length}</b> masters · ${visible.length} of ${issues.length} beads${greyNote}</div>` +
+    (masters.length ? masters.map(i=>{
       const kids = childrenOf(i, visible);
       return issueRow(i,false) + kids.map(c=>issueRow(c,true)).join("");
-    }).join("");
+    }).join("") : emptyState()) + `</div>`;
+}
+
+function emptyState(){
+  return `<div class="empty"><div class="big">◍</div>No beads match the current filters.<br><span style="font-size:12.5px">Try clearing the search or widening the status filter.</span></div>`;
 }
 
 function renderKanban(){
@@ -281,72 +471,116 @@ function renderKanban(){
   const cols = [["open","Open"],["in_progress","In progress"],["closed","Closed"]];
   const sortC = (a,b)=>(a.priority-b.priority)||(a.id>b.id?1:-1);
   document.getElementById("app").innerHTML = controls() +
-    `<div class="count">${visible.length} of ${issues.length} beads</div>
+    `<div class="viewswap"><div class="count">${visible.length} of ${issues.length} beads · drag cards between columns to change state (writes back, confirm-gated)</div>
      <div class="kanban">` +
     cols.map(([st,label])=>{
       const items = visible.filter(i=>i.status===st).sort(sortC);
-      return `<div class="kcol"><h3>${label} · ${items.length}</h3>` +
-        items.map(i=>`<div class="kcard ${st==="closed"?"closed-card":""} ${selection.has(i.id)?"selected":""}" onclick="navTo('${i.id}')">
-          ${ui.select?`<input type="checkbox" class="selbox" ${selection.has(i.id)?"checked":""} onclick="toggleSel('${i.id}', this.checked)">`:""}<div class="t">${esc(i.title)}</div>
-          <div class="meta" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--mut)">
-            <span class="badge p${i.priority}">P${i.priority}</span><span>${i.id}</span>${depChips(i)}
-          </div></div>`).join("") + `</div>`;
-    }).join("") + `</div>`;
+      return `<div class="kcol c-${st}" data-status="${st}" ondragover="allowDrop(event,this)" ondragleave="this.classList.remove('drop')" ondrop="dropCard(event,this,'${st}')">
+        <h3><span class="d"></span>${label} <span class="n">${items.length}</span></h3>` +
+        (items.length ? items.map(i=>`<div class="kcard ${st==="closed"?"closed-card":""} ${selection.has(i.id)?"selected":""}" draggable="true" ondragstart="dragCard(event,'${i.id}')" onclick="navTo('${i.id}')">
+          <div class="t">${ui.select?`<input type="checkbox" style="accent-color:var(--vio)" ${selection.has(i.id)?"checked":""} onclick="toggleSel('${i.id}', this.checked)">`:""}${esc(i.title)}</div>
+          <div class="meta">${pBadge(i)}<span class="b-id">${shortId(i.id)}</span>${depChips(i)}</div></div>`).join("")
+        : `<div style="color:var(--text-3);font-size:12px;text-align:center;padding:16px 0">empty</div>`)
+      + `</div>`;
+    }).join("") + `</div></div>`;
+}
+function dragCard(e, id){ e.dataTransfer.setData("text/plain", id); e.target.classList.add("dragging"); }
+function allowDrop(e, col){ e.preventDefault(); col.classList.add("drop"); }
+function dropCard(e, col, status){
+  e.preventDefault(); col.classList.remove("drop");
+  const id = e.dataTransfer.getData("text/plain");
+  if(!id) return;
+  const issue = issues.find(x=>x.id===id);
+  if(!issue || issue.status===status) return;
+  statusChange(id, status);
+}
+async function statusChange(id, status){
+  if(status==="closed"){
+    const reason = prompt(`Close ${shortId(id)} — reason (optional):`);
+    if(reason===null) return;
+    if(!confirm(`Close ${id} on the live DB?`)) return;
+    await apiWrite("close", { id, reason });
+  } else {
+    if(!confirm(`Move ${shortId(id)} → ${stLabel(status)} on the live DB?`)) return;
+    await apiWrite("update", { id, status });
+  }
+  render();
+}
+
+function renderAudit(){
+  const closed = issues.filter(i=>i.status==="closed");
+  const landed = closed.filter(i=>i._landed?.linked);
+  const branchOnly = closed.filter(i=>i._landed && !i._landed.linked && i._landed.branchOnly.length);
+  const nothing = closed.filter(i=>i._landed && !i._landed.linked && !i._landed.branchOnly.length);
+  const unlanded = [...branchOnly, ...nothing].sort((a,b)=>(b.closed_at||"").localeCompare(a.closed_at||""));
+  const row=(i)=>`<div class="issue closed-row" onclick="navTo('${i.id}')">
+      <div class="title">${esc(i.title)}</div>
+      <div class="meta"><span class="b-id">${i.id}</span>${landedChip(i)}<span>closed ${ago(i.closed_at)}</span>${i.close_reason?`<span style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.close_reason.slice(0,80))}</span>`:""}</div>
+    </div>`;
+  document.getElementById("app").innerHTML = controls() +
+    `<div class="viewswap">
+     <div class="stats">
+       <div class="stat"><div class="v">${closed.length}</div><div class="l">closed beads</div></div>
+       <div class="stat s-ok"><div class="v">${landed.length}</div><div class="l">🔗 landed on origin/main</div></div>
+       <div class="stat s-bad"><div class="v">${branchOnly.length}</div><div class="l">⛓ branch-only — never merged</div></div>
+       <div class="stat s-warn"><div class="v">${nothing.length}</div><div class="l">⚠ no landing ref at all</div></div>
+     </div>
+     <div class="issue" style="cursor:default;border-left:3px solid var(--warn)"><b>Backfill audit — closed but never landed</b><div class="meta">Paul's "things that haven't landed but issues are closed". SHAs from close_reason (MERGED/LANDED @) + last 3 comments, resolved + verified against local git; "landed" = ancestor of origin/main <i>as of last fetch</i>. Branch-only rows: work marked closed whose commits never merged.</div></div>` +
+     (branchOnly.length?`<h3 class="sec red">⛓ Branch-only — candidate commits never merged (${branchOnly.length})</h3>`+branchOnly.map(row).join(""):"") +
+     (nothing.length?`<h3 class="sec amber">⚠ No landing ref (${nothing.length})</h3>`+nothing.slice(0,150).map(row).join("")+(nothing.length>150?`<div class="count">…and ${nothing.length-150} more</div>`:""):"") +
+     `</div>`;
 }
 
 let filterTimer=null;
-function onFilter(k,v){
-  ui[k]=v; renderSoon();
-}
+function onFilter(k,v){ ui[k]=v; renderSoon(); }
 function renderSoon(){ clearTimeout(filterTimer); filterTimer=setTimeout(()=>{ history.replaceState(null,"",location.hash); render(); },200); }
 function setView(v){ ui.view=v; render(); }
 
 function renderDetail(id){
   const i = issues.find(x=>x.id===id);
-  if(!i){ document.getElementById("app").innerHTML = `<p>Issue ${esc(id)} not found — it may have been deleted. <button onclick="nav('list')">Back</button></p>`; return; }
+  if(!i){ document.getElementById("app").innerHTML = `<div class="empty"><div class="big">∅</div>Issue ${esc(id)} not found — it may have been deleted. <button class="btn" onclick="nav('list')">Back</button></div>`; return; }
   const comments = i.comments || [];
   const d = i._deps||{};
   const depRow = (label, arr)=> !arr.length ? "" :
-    `<div class="row"><span class="badge dep">${label}</span>${arr.map(x=>`<span class="lnk" onclick="navTo('${x}')">${x.replace(/^chrome-agent-platform-/,"")}</span>`).join(" · ")}</div>`;
+    `<div class="row"><span class="badge b-dep">${label}</span>${arr.map(x=>`<span class="lnk" onclick="navTo('${x}')">${shortId(x)}</span>`).join(" · ")}</div>`;
   document.getElementById("app").innerHTML = `
-    <button class="back" onclick="nav('list')">← All beads</button>
+    <div class="viewswap">
+    <button class="btn back" onclick="nav('list')">← All beads</button>
     <div class="detail">
-      <div class="meta" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-        <span class="badge p${i.priority}">P${i.priority}</span>
-        <span class="badge ${i.status}">${i.status.replace("_"," ")}</span>
-        <span class="upd">${i.id} · created ${ago(i.created_at)} · updated ${ago(i.updated_at)}</span>
-      </div>
-      <h2>${esc(i.title)}</h2>
-      ${(i.labels||[]).length?`<div>${i.labels.map(l=>`<span class="badge open" style="background:#30363d;color:#9aa4ae">${esc(l)}</span>`).join(" ")}</div>`:""}
-      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-        ${i.status!=="closed"?`<button onclick="writeAct('claim','${i.id}')">Claim</button>
-        <button onclick="writeAct('close','${i.id}')">Close…</button>`:`<button onclick="writeAct('reopen','${i.id}')">Reopen</button>`}
+      <div class="dhead">
+        <div class="top">${pBadge(i)}${stBadge(i)}${(i.labels||[]).map(l=>`<span class="badge">${esc(l)}</span>`).join("")}</div>
+        <h2>${esc(i.title)}</h2>
+        <div class="mono">${i.id} · created ${ago(i.created_at)} · updated ${ago(i.updated_at)}</div>
+        <div class="dactions">
+          ${i.status!=="closed"?`<button class="btn" onclick="writeAct('claim','${i.id}')">Claim</button>
+          <button class="btn" onclick="writeAct('close','${i.id}')">Close…</button>`:`<button class="btn" onclick="writeAct('reopen','${i.id}')">Reopen</button>`}
+        </div>
       </div>
       <div class="depsec">
         ${depRow("⛔ blocked by", d.blockedBy)}${depRow("🛡 blocks", d.blocks)}${depRow("☰ children", i._children||[])}${depRow("↔ related", d.related)}${depRow("⤷ discovered-from", d.discoveredFrom)}
       </div>
-      ${i._landed?`<div class="depsec" style="border:1px solid ${i._landed.linked?"#3fb95055":"#f8514955"};border-radius:8px;padding:10px 14px;margin-top:12px">
-        <b style="font-size:13px">${i._landed.linked?"🔗 Landed on origin/main":"⚠ Closed but never landed"}</b>
-        ${i._landed.merged?`<div class="row"><span class="badge open">MERGED</span><a href="${i._landed.merged.url}" target="_blank">${i._landed.merged.sha.slice(0,12)}</a> <span class="upd">from close_reason</span></div>`:""}
-        ${i._landed.commits.filter(c=>!i._landed.merged||c.sha!==i._landed.merged.sha).map(c=>`<div class="row"><span class="badge open" style="font-size:10px">on main</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
-        ${i._landed.branchOnly.map(c=>`<div class="row"><span class="badge" style="background:#f8514922;color:#ff7b72;font-size:10px">branch only</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
-        ${i._landed.unverified.length?`<div class="row upd">unverifiable refs: ${esc(i._landed.unverified.join(", "))}</div>`:""}
+      ${i._landed?`<div class="panel ${i._landed.linked?"ok":"bad"}">
+        <b class="t">${i._landed.linked?"🔗 Landed on origin/main":"⚠ Closed but never landed"}</b>
+        ${i._landed.merged?`<div class="row"><span class="badge b-landed">MERGED</span><a href="${i._landed.merged.url}" target="_blank">${i._landed.merged.sha.slice(0,12)}</a><span class="mut">from close_reason</span></div>`:""}
+        ${i._landed.commits.filter(c=>!i._landed.merged||c.sha!==i._landed.merged.sha).map(c=>`<div class="row"><span class="badge b-open" style="font-size:10px">on main</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
+        ${i._landed.branchOnly.map(c=>`<div class="row"><span class="badge b-blocked" style="font-size:10px">branch only</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
+        ${i._landed.unverified.length?`<div class="row mut">unverifiable refs: ${esc(i._landed.unverified.join(", "))}</div>`:""}
       </div>`:""}
       <div class="desc md">${md(i.description)}</div>
-      <div class="comments"><h3 style="margin:14px 0 8px;font-size:15px">Comments (${comments.length})</h3>
+      <div class="comments"><h3>Comments (${comments.length})</h3>
         ${comments.map((c,ci)=>{
           const isReview = /^(\s*(TO:|REVIEW|VERDICT:\s*(PASS|FAIL|PARTIAL)|PASS\b|FAIL\b|ARCHITECTURE|FLEET|HANDOFF|STATUS))/i.test(c.text||"");
-          return `<div class="comment ${isReview?"review":""}" id="c${ci}"><div class="who">${esc(c.author||"anon")} · ${ago(c.created_at)}${isReview?` <span class="badge dep" style="font-size:10px">review/report</span>`:""}<a class="anchor" href="${location.pathname}#/issue/${encodeURIComponent(i.id)}" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.origin+location.pathname+'#/issue/${encodeURIComponent(i.id)}');return true" title="permalink">#${ci}</a></div><div class="md">${md(c.text)}</div></div>`;
+          return `<div class="comment ${isReview?"review":""}" id="c${ci}"><div class="who">${ava(c.author)}<b style="color:var(--text-2)">${esc((c.author||"anon").split(" ")[0])}</b> · ${ago(c.created_at)}${isReview?` <span class="badge b-dep" style="font-size:10px">review/report</span>`:""}<a class="anchor" href="${location.pathname}#/issue/${encodeURIComponent(i.id)}" title="permalink">#${ci}</a></div><div class="md">${md(c.text)}</div></div>`;
         }).join("")}
         <div class="addc">
           <textarea id="cmt" placeholder="Add a comment (writes to live DB)…"></textarea>
-          <div style="display:flex;flex-direction:column;gap:6px">
-            <button class="primary" onclick="addComment('${i.id}')">Comment</button>
-            <input type="file" id="shot" accept="image/png,image/jpeg,image/gif,image/webp" style="font-size:11px;max-width:180px" onchange="uploadShot('${i.id}', this)">
+          <div class="side">
+            <button class="btn primary" onclick="addComment('${i.id}')">Comment</button>
+            <input type="file" id="shot" accept="image/png,image/jpeg,image/gif,image/webp" onchange="uploadShot('${i.id}', this)" title="Attach a screenshot">
           </div>
         </div>
       </div>
-    </div>`;
+    </div></div>`;
 }
 
 async function apiWrite(op, body){
@@ -367,7 +601,7 @@ async function addComment(id){
 async function uploadShot(id, input){
   const f = input.files && input.files[0];
   if(!f) return;
-  const caption = prompt(`Attach ${f.name} to ${id}?\nCaption (optional):`);
+  const caption = prompt(`Attach ${f.name} to ${shortId(id)}?\nCaption (optional):`);
   if(caption===null){ input.value=""; return; }
   toast("Uploading screenshot…");
   const r = await fetch(`/api/upload?db=${ui.db}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(f.name)}&actor=tracker/ui&caption=${encodeURIComponent(caption)}`, { method:"POST", body: f });
@@ -380,28 +614,10 @@ async function uploadShot(id, input){
 }
 async function writeAct(op, id){
   let body = { id };
-  if(op==="close"){ const reason = prompt(`Close ${id} — reason (optional):`); if(reason===null) return; body.reason = reason; }
-  if(!confirm(`${op} ${id} on the live DB?`)) return;
+  if(op==="close"){ const reason = prompt(`Close ${shortId(id)} — reason (optional):`); if(reason===null) return; body.reason = reason; }
+  if(!confirm(`${op} ${shortId(id)} on the live DB?`)) return;
   await apiWrite(op, body);
-}
-
-function renderAudit(){
-  // Backfill audit (Paul: "situations where things haven't landed but issues are closed")
-  // "landed" = a SHA reachable from origin/main; "branch-only" = real commit, never merged.
-  const closed = issues.filter(i=>i.status==="closed");
-  const landed = closed.filter(i=>i._landed?.linked);
-  const branchOnly = closed.filter(i=>i._landed && !i._landed.linked && i._landed.branchOnly.length);
-  const nothing = closed.filter(i=>i._landed && !i._landed.linked && !i._landed.branchOnly.length);
-  const unlanded = [...branchOnly, ...nothing].sort((a,b)=>(b.closed_at||"").localeCompare(a.closed_at||""));
-  const row=(i)=>`<div class="issue closed-row" onclick="navTo('${i.id}')">
-      <div class="title">${esc(i.title)}</div>
-      <div class="meta"><span>${i.id}</span>${landedChip(i)}<span>closed ${ago(i.closed_at)}</span>${i.close_reason?`<span style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.close_reason.slice(0,80))}</span>`:""}</div>
-    </div>`;
-  document.getElementById("app").innerHTML = controls() +
-    `<div class="count">Closed: ${closed.length} · 🔗 landed on origin/main: ${landed.length} · <span style="color:var(--red)">⛓ branch-only (closed, never merged): ${branchOnly.length}</span> · <span style="color:var(--amber)">no landing ref at all: ${nothing.length}</span></div>
-     <div class="issue" style="cursor:default;border-left:3px solid var(--red)"><b>Backfill audit — closed but never landed</b><div class="meta">SHAs from close_reason (MERGED/LANDED @ markers) + last 3 comments, verified against local git; “landed” = ancestor of origin/main <i>as of last fetch</i>. Branch-only rows are work marked closed whose commits never merged — Paul's “haven't landed but closed”.</div></div>` +
-     (branchOnly.length?`<h3 style="margin:12px 0 6px;font-size:14px;color:var(--red)">⛓ Branch-only — candidate commits never merged (${branchOnly.length})</h3>`+branchOnly.map(row).join(""):"") +
-     (nothing.length?`<h3 style="margin:12px 0 6px;font-size:14px;color:var(--amber)">⚠ No landing ref (${nothing.length})</h3>`+nothing.slice(0,150).map(row).join("")+(nothing.length>150?`<div class="count">…and ${nothing.length-150} more</div>`:""):"" );
+  renderDetail(id);
 }
 
 function render(){
@@ -418,6 +634,12 @@ window.addEventListener("hashchange", ()=>{
   const m = h.match(/^#\/issue\/(.+)$/);
   route = m ? { view:"detail", id:decodeURIComponent(m[1]) } : { view:"list" };
   render(); if(route.view==="list") load(false);
+});
+// "/" focuses search
+document.addEventListener("keydown", (e)=>{
+  if(e.key==="/" && !["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName)){
+    e.preventDefault(); const q=document.getElementById("q"); if(q) q.focus();
+  }
 });
 // boot
 (function(){ const m = location.hash.match(/^#\/issue\/(.+)$/);
