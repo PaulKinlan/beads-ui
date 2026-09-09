@@ -1,0 +1,107 @@
+{
+  "title": "Choose the visual world — Beads tracker",
+  "question": "The roll assigned the Split-Flap Board. Keep it, take an alternate, or re-roll.",
+  "buildPath": { "value": "comp", "toggle": true },
+  "reroll": { "registers": ["safer", "bolder"] },
+  "options": [
+    {
+      "id": "assigned",
+      "label": "Split-Flap Board",
+      "kicker": "THE ROLL",
+      "lineage": "Solari airport and station departure boards",
+      "thesis": "The fleet's issues read as departures: every bead a flap row on one board, state as destination, and every live DB change physically flips the board.",
+      "palette": ["#ece9e2", "#26251f", "#f4f0e6", "#e8a13c"],
+      "materials": ["split-flap characters", "brushed steel frame", "matte screen-print"],
+      "viewport": "A bright room, one large board: header row 'Beads — chrome-agent-platform' with a clock; below, dense flap rows — mono ID, title in caps, state as destination, age as clock time; one row caught mid-flip.",
+      "risk": "Reads costume unless the flip carries real state changes; transit nostalgia is the ditch on both sides.",
+      "raised": [
+        { "from": "challenger-depot", "raise": "A write that stalls or fails leaves its row half-turned — two half-legends across one seam — as the only error state." },
+        { "from": "challenger-darkroom", "raise": "Time on board deepens ink: freshly changed rows print heavier, cooling toward grey as they age." },
+        { "from": "challenger-tensegrity", "raise": "Blocked-by dependencies render as loaded tension lines between rows, not just badge counts." },
+        { "from": "challenger-sneaker", "raise": "Every row is one identical end-label block — ID, title, state, age in the same machine-readable positions." }
+      ],
+      "comp": ".impeccable/mocks/decision/assigned.png"
+    },
+    {
+      "id": "model-pick",
+      "label": "Print Docket Board",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "print-production job jackets and docket rails",
+      "thesis": "Every bead is a job docket on a shop rail: docket number, title stamp, and a colored state tag — closed dockets carry the landing commit as a hand stamp.",
+      "palette": ["#efe9dd", "#1c1a17", "#c2352b", "#4a7a5a"],
+      "materials": ["kraft job jackets", "letterpress stamps", "steel docket rail"],
+      "viewport": "A bright shop wall: a steel rail of hanging dockets, each with docket number, title, state tag; closed ones stamped 'MERGED @ 50c37850' in red.",
+      "risk": "Print-shop worlds are where serious tools retire to; the familiarity risk is gravitas without speed.",
+      "comp": ".impeccable/mocks/decision/model-pick.png"
+    },
+    {
+      "id": "challenger-depot",
+      "label": "Depot Destination Blind",
+      "verdict": "competitive",
+      "lineage": "bus-depot canvas destination blinds",
+      "thesis": "Issues ride a backlit cloth blind: rows are stepped courses under one fixed window, and a fault stops its row mid-step — two half-legends across one seam.",
+      "palette": ["#1e3d2f", "#e8c93c", "#d8cfb8"],
+      "materials": ["dyed duck cloth", "backlit window", "punched eyelet tape"],
+      "viewport": "A backlit green blind: chrome-yellow condensed caps rows of bead titles, an eyelet index tape down the left, one course stalled mid-step.",
+      "case": "Fuses cleanly: rows map to courses, the stall is the best error state in the hand; loses narrowly — one fixed window fights scanning 160 rows.",
+      "risk": "The single window gate can read as a slot machine when density is pushed.",
+      "comp": ".impeccable/mocks/decision/challenger-depot.png",
+      "hero": "https://impeccable.style/worlds/cards/operate-c-depot-blind-courses-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/operate-c-depot-blind-courses.webp"
+    },
+    {
+      "id": "challenger-darkroom",
+      "label": "Darkroom Safelight",
+      "verdict": "declined",
+      "lineage": "black-and-white print darkrooms under amber safelight",
+      "thesis": "Issues are prints developing in real time — freshly touched beads are wet and dark, aging ones dry back to grey.",
+      "palette": ["#2b1d0e", "#e8a13c", "#b8b0a4"],
+      "materials": ["amber safelight", "fiber paper", "grease pencil"],
+      "viewport": "An amber-washed bench of pinned prints, each print a bead, timer digits above.",
+      "case": "Kept: state as development over time — the assigned board now deepens ink on change and cools with age.",
+      "risk": "Amber-on-dark drifts straight back to the glow aesthetic Paul rejected.",
+      "comp": ".impeccable/mocks/decision/challenger-darkroom.png",
+      "hero": "https://impeccable.style/worlds/cards/signals-instruments-darkroom-safelight-bay-hero.webp"
+    },
+    {
+      "id": "challenger-tensegrity",
+      "label": "Tensegrity Column",
+      "verdict": "declined",
+      "lineage": "tensegrity sculpture — carbon rods under red cord",
+      "thesis": "The dependency graph as physical tension: issues are rods, blocks are loaded cords, and the structure stands because forces balance.",
+      "palette": ["#d8d5cf", "#1a1a1a", "#c2352b"],
+      "materials": ["matte carbon rod", "tension cord", "pale concrete"],
+      "viewport": "A pale gallery, a floating rod network annotated with mono force labels — each cord a blocks-relation.",
+      "case": "Kept: dependencies render as loaded lines with visible pull, not badge counts.",
+      "risk": "The metaphor outruns the list: a tracker must scan flat, not orbit.",
+      "comp": ".impeccable/mocks/decision/challenger-tensegrity.png",
+      "hero": "https://impeccable.style/worlds/cards/kinetic-sculpture-automata-tensegrity-breathing-column-hero.webp"
+    },
+    {
+      "id": "challenger-sneaker",
+      "label": "Sneaker Archive Wall",
+      "verdict": "declined",
+      "lineage": "sneaker archive — stacked boxes, end labels, colorway chips",
+      "thesis": "Issues as a wall of stacked archive boxes browsed by their end labels, pulling a box to open the lid.",
+      "palette": ["#b4551e", "#171512", "#efe9dd"],
+      "materials": ["burnt orange box board", "black line art", "tissue"],
+      "viewport": "A wall of stacked orange boxes, end labels reading docket-style, one box half-pulled.",
+      "case": "Kept: the end-label grid — every row one identical machine-readable block.",
+      "risk": "A browsing pleasure, not a working density; the wall hides what a tracker must surface.",
+      "comp": ".impeccable/mocks/decision/challenger-sneaker.png",
+      "hero": "https://impeccable.style/worlds/cards/textiles-weave-drape-fashion-sneaker-box-stacks-hero.webp"
+    }
+  ],
+  "canonCard": {
+    "id": "canon",
+    "label": "The Standard",
+    "kicker": "THE CATEGORY STANDARD",
+    "lineage": "modern SaaS issue trackers",
+    "thesis": "A clean neutral light interface: white surfaces, hairline borders, one blue accent, status pills, infinite rows.",
+    "palette": ["#ffffff", "#f6f7f8", "#2563eb", "#1f2328"],
+    "materials": ["flat surfaces", "hairline rules"],
+    "viewport": "A crisp white table of issues with pills and a top filter bar — the way every tracker already looks.",
+    "risk": "Indistinguishable from any other tool; nothing to dislike, nothing to remember.",
+    "comp": ".impeccable/mocks/decision/canon.png"
+  }
+}

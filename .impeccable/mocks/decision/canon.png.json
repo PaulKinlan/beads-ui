@@ -1,0 +1,6 @@
+{
+  "prompt": "Web application design comp, desktop landscape viewport. A clean neutral light-mode issue tracker web app called Beads: white page, subtle grey top bar with the word Beads and a search field, a filter row with dropdown selects, below it a tight table of issue rows with a blue status pill (OPEN, IN PROGRESS, CLOSED), grey priority chips P0 to P3, small monospace issue ids (3o23, 11rm, ttbt), issue titles in dark grey (TRIAGE 16 CLOSED BEADS NEVER REACHED MAIN, STREAM EXPORT ALL INSTEAD OF BUFFERING THE OPFS TREE), relative timestamps on the right. Hairline borders, generous whitespace, one blue accent, flat design, the way a modern generic SaaS issue tracker looks, crisp UI screenshot, no photographic elements.",
+  "createdAt": "2026-09-09T12:18:07.737Z",
+  "tool": "impeccable generate-image",
+  "model": "gpt-image-2"
+}
