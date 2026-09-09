@@ -26,7 +26,10 @@
     --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; border: 2px solid var(--bg); }
+  ::-webkit-scrollbar-track { background: transparent; }
   body { font: 14px/1.5 var(--font); background: var(--bg); color: var(--fg); min-height: 100vh; }
   ::selection { background: #0969da33; }
   ::placeholder { color: var(--fg-3); }
@@ -181,7 +184,7 @@
   .comment .chead { display: flex; align-items: center; gap: 7px; padding: 7px 14px; background: var(--subtle); border-bottom: 1px solid var(--border-soft); border-radius: var(--r-lg) var(--r-lg) 0 0; font-size: 12px; color: var(--fg-2); }
   .comment .ava { width: 20px; height: 20px; border-radius: 50%; background: var(--accent-subtle); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; flex: none; }
   .comment .anchor { margin-left: auto; color: var(--fg-3); font-size: 11px; text-decoration: none; opacity: 0; }
-  .comment:hover .anchor { opacity: 1; }
+  .comment:hover .anchor, .comment .anchor:focus-visible { opacity: 1; }
   .comment .cbody { padding: 12px 14px; }
   .comment.review { border-color: #d1bcf1; }
   .comment.review .chead { background: var(--done-bg); border-bottom-color: #d1bcf1; }
@@ -491,7 +494,7 @@ function renderAudit(){
   const branchOnly = closed.filter(i=>i._landed && !i._landed.linked && i._landed.branchOnly.length);
   const nothing = closed.filter(i=>i._landed && !i._landed.linked && !i._landed.branchOnly.length);
   const unlanded = [...branchOnly, ...nothing].sort((a,b)=>(b.closed_at||"").localeCompare(a.closed_at||""));
-  const row=(i)=>`<div class="issue closed-row" onclick="navTo('${i.id}')">
+  const row=(i)=>`<div class="issue" onclick="navTo('${i.id}')">
       <div class="main">
         <div class="title">${esc(i.title)}</div>
         <div class="meta"><span class="b-id">${i.id}</span>${landedChip(i)}<span>closed ${ago(i.closed_at)}</span>${i.close_reason?`<span style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.close_reason.slice(0,80))}</span>`:""}</div>
@@ -564,7 +567,8 @@ function renderDetail(id){
           <textarea id="cmt" placeholder="Add a comment (writes to live DB)…"></textarea>
           <div class="side">
             <button class="btn primary" onclick="addComment('${i.id}')">Comment</button>
-            <input type="file" id="shot" accept="image/png,image/jpeg,image/gif,image/webp" onchange="uploadShot('${i.id}', this)" title="Attach a screenshot">
+            <input type="file" id="shot" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none" onchange="uploadShot('${i.id}', this)">
+          <label class="btn" for="shot" title="Attach a screenshot">Attach screenshot…</label>
           </div>
         </div>
       </div>
