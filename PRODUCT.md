@@ -16,7 +16,7 @@ A comprehensive visual tracker for beads issue databases (embedded-Dolt, bd CLI)
 Reads the LIVE Dolt database (via bd export) with write-back through a serialized bd command queue — every other viewer reads stale JSONL exports. The audit view's "landed = ancestor of origin/main" classification exists nowhere else in the beads ecosystem.
 
 ## Operating Context
-Runs on a tailscale-only box (no auth boundary beyond the network). Two databases: chrome-agent-platform (~600 beads, high churn — merges and closures land mid-session) and journal. The bd CLI remains the primary write surface; the UI is a complement that can also comment/update/queue.
+Runs on localhost or a secure private network (tailscale/VPN). Multi-database: discovers or configures projects containing beads trackers. The bd CLI remains the primary write surface; the UI is a visual complement that can also comment/update/queue.
 
 ## Capabilities and Constraints
 Vanilla HTML/JS served by one Node file — no build step, no framework, no external requests (offline-safe on tailscale). Features: list with children inlined + dep chips, kanban with drag-to-status, audit view with stat cards, detail with landing panels + GitHub links, comment/screenshot write-back, agent queue dispatch. All writes confirm-gated and audit-logged.

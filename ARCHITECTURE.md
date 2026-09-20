@@ -1,6 +1,6 @@
 # beads-ui — the comprehensive beads tracker (tracker lane, 2026-09-07)
 
-Epic: chrome-agent-platform-rd94 — ALL child beads rd94.1–.7 closed. Status: LIVE at http://100.67.21.109:7777
+Epic: beads visual tracker. Zero-dependency Node.js server + single-page app.
 
 ## What shipped (all browser-verified via CDP + bd CLI ground truth)
 
@@ -28,7 +28,7 @@ Epic: chrome-agent-platform-rd94 — ALL child beads rd94.1–.7 closed. Status:
 
 ## Security (merger review: PASS, 2026-09-07)
 
-execFile argv-array only (no shell), flag injection rejected at validation, ID regex validator, bounds enforced, op whitelist 404s, single-flight queue, audit log. HOST/PORT env overrides for binding. No auth — tailscale-only binding is the boundary.
+execFile argv-array only (no shell), flag injection rejected at validation, ID regex validator, bounds enforced, op whitelist 404s, single-flight queue, audit log. HOST/PORT env and config overrides for binding. Tailnet or localhost binding recommended.
 
 ## Known limits
 

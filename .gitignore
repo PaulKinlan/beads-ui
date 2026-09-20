@@ -1,3 +1,9 @@
+beads-ui.json
+writes-audit.jsonl
 server.log
 legacy/
 uploads/
+node_modules/
+.env
+.env.*
+.DS_Store

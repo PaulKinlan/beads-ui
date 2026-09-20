@@ -1,61 +1,296 @@
-// beads-ui server v2 — live beads DB as source of truth (epic chrome-agent-platform-rd94.1)
-// READS:  GET /api/issues?db=cap|journal  → fresh `bd export --all` (20s cache),
-//         enriched server-side with children[] + typed dependency edges per issue.
-// WRITES: POST /api/write/{comment,update,close,reopen} — bd shell-outs through a
-//         single-flight serialized queue (embedded Dolt dislikes concurrent writers),
-//         validated against the current export, audited to writes-audit.jsonl.
-// Read-only by default; the cap/journal DBs are only mutated via /api/write/*.
+// beads-ui server — visual dashboard and Kanban board for Beads (bd) issue tracking
+// READS:  GET /api/dbs           → list discovered/configured beads boards
+//         GET /api/issues?db=... → fresh `bd export --all` (20s cache),
+//                                  enriched server-side with children[] + typed dependency edges.
+// WRITES: POST /api/write/{comment,update,close,reopen,queue} — bd shell-outs through a
+//                                  single-flight serialized queue, validated and audited.
+// UPLOADS: POST /api/upload      → stores screenshots under uploads/, served with fixed type.
+
 import http from "node:http";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile, appendFile, mkdir, writeFile } from "node:fs/promises";
-const run = promisify(execFile);
+import { readdirSync, existsSync, statSync, readFileSync } from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
 
-const DBS = {
-  cap: "/home/paulkinlan/chrome-agent-platform",
-  journal: "/home/paulkinlan/journal",
+const run = promisify(execFile);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// ── CONFIGURATION LOADING ───────────────────────────────────────────────────
+function loadConfig() {
+  const args = process.argv.slice(2);
+  let configPath = process.env.BEADS_CONFIG || null;
+  const cliDirs = [];
+  let cliHost = null;
+  let cliPort = null;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if ((arg === "--config" || arg === "-c") && args[i + 1]) {
+      configPath = args[++i];
+    } else if ((arg === "--host" || arg === "-h") && args[i + 1]) {
+      cliHost = args[++i];
+    } else if ((arg === "--port" || arg === "-p") && args[i + 1]) {
+      cliPort = Number(args[++i]);
+    } else if (arg === "--dir" && args[i + 1]) {
+      cliDirs.push(args[++i]);
+    } else if (!arg.startsWith("-")) {
+      cliDirs.push(arg);
+    }
+  }
+
+  const configCandidates = configPath
+    ? [configPath]
+    : [
+        path.join(process.cwd(), "beads-ui.json"),
+        path.join(__dirname, "beads-ui.json"),
+        path.join(os.homedir(), ".config", "beads-ui", "config.json"),
+      ];
+
+  let fileConfig = {};
+  for (const cPath of configCandidates) {
+    if (existsSync(cPath)) {
+      try {
+        const raw = readFileSync(cPath, "utf8");
+        fileConfig = JSON.parse(raw);
+        break;
+      } catch (e) {
+        console.warn(`Warning: failed to parse config from ${cPath}: ${e.message}`);
+      }
+    }
+  }
+
+  const expand = (p) => {
+    if (!p || typeof p !== "string") return "";
+    if (p === "~") return os.homedir();
+    if (p.startsWith("~/")) return path.join(os.homedir(), p.slice(2));
+    return path.resolve(p);
+  };
+
+  const envDirs = process.env.BEADS_DIRS
+    ? process.env.BEADS_DIRS.split(/[,:]/).map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  const envScanDirs = process.env.BEADS_SCAN_DIRS
+    ? process.env.BEADS_SCAN_DIRS.split(/[,:]/).map((s) => s.trim()).filter(Boolean)
+    : null;
+
+  const explicitDirs = [...cliDirs, ...envDirs, ...(fileConfig.dirs || [])].map(expand);
+
+  const explicitDbs = {};
+  if (fileConfig.databases && typeof fileConfig.databases === "object") {
+    for (const [k, v] of Object.entries(fileConfig.databases)) {
+      explicitDbs[k] = expand(v);
+    }
+  }
+
+  const host = cliHost || process.env.HOST || fileConfig.host || "127.0.0.1";
+  const port = cliPort || Number(process.env.PORT) || fileConfig.port || 7777;
+  const scanDepth = Number(process.env.BEADS_SCAN_DEPTH) || fileConfig.scanDepth || 3;
+
+  const defaultScanDirs = explicitDirs.length || Object.keys(explicitDbs).length
+    ? []
+    : [process.cwd(), os.homedir()];
+  const rawScanDirs = envScanDirs || fileConfig.scanDirs || defaultScanDirs;
+  const scanDirs = rawScanDirs.map(expand).filter(Boolean);
+
+  const denyDirs = new Set([
+    "worktrees",
+    ".cache",
+    ".local",
+    "node_modules",
+    ".npm",
+    "tmp",
+    "uploads",
+    ...(fileConfig.denyDirs || []),
+  ]);
+
+  const aliases = { ...(fileConfig.aliases || {}) };
+
+  return {
+    host,
+    port,
+    scanDepth,
+    scanDirs,
+    denyDirs,
+    explicitDirs,
+    explicitDbs,
+    aliases,
+    auditGitCommit: Boolean(fileConfig.auditGitCommit),
+  };
+}
+
+const CONFIG = loadConfig();
+
+// ── DATABASE DISCOVERY & RESOLUTION ─────────────────────────────────────────
+const DBS = Object.create(null);      // key -> repo directory
+const DB_META = Object.create(null);  // key -> { label, dir, dbName }
+let DB_EXCLUDED = [];                 // [{ dir, reason }]
+
+function dbNameIn(dir) {
+  try {
+    const entries = readdirSync(path.join(dir, ".beads", "embeddeddolt"), { withFileTypes: true });
+    const db = entries.find((e) => e.isDirectory());
+    return db ? db.name : null;
+  } catch { return null; }
+}
+
+const safeDirs = (dir) => {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => path.join(dir, e.name));
+  } catch {
+    return [];
+  }
 };
+
+function discoverDatabases() {
+  const found = [];
+  const excluded = [];
+
+  // 1. Explicit databases from config
+  for (const [key, dir] of Object.entries(CONFIG.explicitDbs)) {
+    if (existsSync(path.join(dir, ".beads"))) {
+      const dbName = dbNameIn(dir) || key;
+      found.push({ dir, dbName, key });
+    } else {
+      excluded.push({ dir, reason: "configured directory does not contain a .beads tracker" });
+    }
+  }
+
+  // 2. Explicit directories from CLI/env
+  for (const dir of CONFIG.explicitDirs) {
+    if (existsSync(path.join(dir, ".beads"))) {
+      const dbName = dbNameIn(dir) || path.basename(dir);
+      found.push({ dir, dbName, key: path.basename(dir) });
+    } else {
+      excluded.push({ dir, reason: "specified directory does not contain a .beads tracker" });
+    }
+  }
+
+  // 3. Auto-discovery across scanDirs
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.name.startsWith(".") && entry.name !== ".beads") continue;
+      if (depth > 0 && CONFIG.denyDirs.has(entry.name)) {
+        if (entry.name === "worktrees") {
+          for (const wt of safeDirs(full)) {
+            if (existsSync(path.join(wt, ".beads"))) {
+              excluded.push({ dir: wt, reason: "a per-worktree copy of a project's tracker" });
+            }
+          }
+        }
+        continue;
+      }
+      if (existsSync(path.join(full, ".beads"))) {
+        const dbName = dbNameIn(full);
+        const isCanonical = existsSync(path.join(full, ".git")) && statSync(path.join(full, ".git")).isDirectory();
+        if (!isCanonical) {
+          excluded.push({ dir: full, reason: "not a canonical checkout (.git is a file: a linked worktree, or no repo at all)" });
+        } else if (!dbName) {
+          excluded.push({ dir: full, reason: "no database found under .beads/embeddeddolt" });
+        } else {
+          found.push({ dir: full, dbName, key: path.basename(full) });
+        }
+      }
+      if (depth < CONFIG.scanDepth) walk(full, depth + 1);
+    }
+  };
+
+  for (const sDir of CONFIG.scanDirs) {
+    if (existsSync(sDir)) walk(sDir, 0);
+  }
+
+  // Deduplicate: the first canonical checkout of a database name wins
+  const seen = new Map();
+  const dbs = [];
+  for (const hit of found.sort((a, b) => a.dir.length - b.dir.length || a.dir.localeCompare(b.dir))) {
+    const already = seen.get(hit.dbName);
+    if (already) {
+      excluded.push({ dir: hit.dir, reason: `the same tracker as ${already} (database '${hit.dbName}')` });
+      continue;
+    }
+    seen.set(hit.dbName, hit.dir);
+    dbs.push(hit);
+  }
+
+  for (const key of Object.keys(DBS)) delete DBS[key];
+  for (const key of Object.keys(DB_META)) delete DB_META[key];
+  for (const { dir, dbName, key: customKey } of dbs) {
+    const key = customKey || path.basename(dir);
+    DBS[key] = dir;
+    DB_META[key] = { label: path.basename(dir), dir, dbName };
+  }
+  DB_EXCLUDED = excluded;
+  return dbs;
+}
+
+/** Resolve a query parameter to a key: aliases first, then discovered set, then default. */
+function dbKey(param) {
+  const asked = String(param ?? "");
+  const alias = CONFIG.aliases[asked];
+  if (alias && DBS[alias]) return alias;
+  if (DBS[asked]) return asked;
+  return Object.keys(DBS)[0] ?? null;
+}
+
+discoverDatabases();
+
 const TTL = 20_000;
 const cache = new Map(); // db -> {at, data}
 
-// Defense-in-depth (security review, 2026-09-07): every client-supplied issue id
-// must match the bead-id shape BEFORE any export lookup or bd invocation.
 const ID_RE = /^[a-z0-9][a-z0-9._:-]{0,127}$/i;
 const validId = (id) => typeof id === "string" && ID_RE.test(id);
 
-// ---- commit linkage (rd94.6) ----
-// Fleet conventions: merger close_reason "MERGED @ <sha> — …" (authoritative);
-// lanes post candidate 40/7-13-hex SHAs in comments. Every candidate SHA is
-// verified against the cap git repo (git cat-file) before being called "landed".
-const REPO_WEB = "https://github.com/PaulKinlan/chrome-agent-platform";
+// ── COMMIT LINKAGE ──────────────────────────────────────────────────────────
+const repoWebCache = new Map(); // dir -> url | null
+function repoWeb(dir) {
+  if (!dir) return null;
+  if (repoWebCache.has(dir)) return repoWebCache.get(dir);
+  let url = null;
+  try {
+    const out = execFileSync("git", ["-C", dir, "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
+    const m = out.match(/github\.com[:/](.+?)(?:\.git)?$/);
+    if (m) url = `https://github.com/${m[1]}`;
+  } catch { url = null; }
+  repoWebCache.set(dir, url);
+  return url;
+}
+
+let LINK_DB = null;
+const linkDir = () => (LINK_DB && DBS[LINK_DB]) || "";
 const SHA_RE = /\b[0-9a-f]{7,40}\b/g;
 const MERGED_RE = /^\s*(?:MERGED|LANDED)\b[^\n]*?@\s*([0-9a-f]{7,40})/i;
-// "landed" is time-sensitive (merges happen while the server runs), so verified
-// classifications expire: 5-minute TTL. Cache value: "main" | "branch" | false.
 const SHA_TTL = 5 * 60_000;
 const shaCache = new Map(); // sha -> {v: "main"|"branch"|false, at: epoch}
 const shaFresh = (s) => { const e = shaCache.get(s); return e && Date.now() - e.at < SHA_TTL ? e.v : undefined; };
 
-// exists in repo AND reachable from origin/main = landed; exists = branch-only;
-// false = not a real object (typo/hallucinated/ambiguous short sha).
 function existsOnMain(sha) {
+  const dir = linkDir();
+  if (!dir) return Promise.resolve(false);
   return new Promise((resolve) => {
-    execFile("git", ["-C", DBS.cap, "merge-base", "--is-ancestor", sha, "origin/main"], (err) => resolve(err ? "branch" : "main"));
+    execFile("git", ["-C", dir, "merge-base", "--is-ancestor", sha, "origin/main"], (err) => resolve(err ? "branch" : "main"));
   });
 }
 
-const aliasCache = new Map(); // short sha -> full sha | "" (unresolvable)
+const aliasCache = new Map(); // short sha -> full sha | ""
 
-// Resolve abbreviated SHAs to full commit SHAs. Per-SHA rev-parse (quiet):
-// batch rev-parse ABORTS at the first unresolvable arg, silently skipping the
-// rest — that bug misclassified real landings. Shorts are few; parallel is fine.
 async function resolveShas(shas) {
+  const dir = linkDir();
+  if (!dir) return;
   const uniq = [...new Set(shas.filter((s) => !aliasCache.has(s)))];
   const now = Date.now();
   for (const s of uniq) if (/^[0-9a-f]{40}$/.test(s)) aliasCache.set(s, s);
   const shorts = uniq.filter((s) => /^[0-9a-f]{7,39}$/.test(s));
   await Promise.all(shorts.map((s) => new Promise((res) => {
-    execFile("git", ["-C", DBS.cap, "rev-parse", "--verify", "--quiet", `${s}^{commit}`], (err, stdout) => {
+    execFile("git", ["-C", dir, "rev-parse", "--verify", "--quiet", `${s}^{commit}`], (err, stdout) => {
       const full = (stdout || "").trim();
       const ok = !err && /^[0-9a-f]{40}$/.test(full);
       aliasCache.set(s, ok ? full : "");
@@ -66,11 +301,13 @@ async function resolveShas(shas) {
 }
 
 async function verifyShas(shas) {
+  const dir = linkDir();
+  if (!dir) return shas;
   const uniq = [...new Set(shas)];
   const todo = uniq.filter((s) => shaFresh(s) === undefined);
   if (!todo.length) return uniq;
   const existing = await new Promise((resolve) => {
-    const p = spawn("git", ["-C", DBS.cap, "cat-file", "--batch-check"], { stdio: ["pipe", "pipe", "ignore"] });
+    const p = spawn("git", ["-C", dir, "cat-file", "--batch-check"], { stdio: ["pipe", "pipe", "ignore"] });
     let buf = "";
     p.stdout.on("data", (d) => { buf += d; });
     p.on("close", () => resolve(buf.split("\n").map((l) => l.split(/\s+/)).filter(([sha, kind]) => sha && /^[0-9a-f]{7,40}$/.test(sha) && kind === "commit").map(([sha]) => sha)));
@@ -85,7 +322,6 @@ async function verifyShas(shas) {
 }
 
 function candidateShas(issue) {
-  // close_reason + most recent comments carry landing info; cap volume per issue.
   const texts = [issue.close_reason || ""];
   for (const c of (issue.comments || []).slice(-3)) texts.push(c.text || "");
   const out = [];
@@ -107,29 +343,27 @@ async function rawIssues(db) {
     .filter((r) => r._type === "issue" && r.id);
 }
 
-// Enrich: parent->children (from parent-child dep edges), typed dep edges, landed linkage.
 async function enrich(rows) {
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const childrenOf = new Map(); // parentId -> [childId]
+  const childrenOf = new Map();
   for (const r of rows) {
     for (const d of r.dependencies || []) {
       if (d.type === "parent-child") {
-        // child r.id depends_on parent d.depends_on_id
         if (!childrenOf.has(d.depends_on_id)) childrenOf.set(d.depends_on_id, []);
         childrenOf.get(d.depends_on_id).push(r.id);
       }
     }
   }
   for (const r of rows) {
-    const deps = { blocks: [], blockedBy: [], related: [], discoveredFrom: [], duplicates: [], parentChild: [] };    for (const d of r.dependencies || []) {
+    const deps = { blocks: [], blockedBy: [], related: [], discoveredFrom: [], duplicates: [], parentChild: [] };
+    for (const d of r.dependencies || []) {
       const to = d.depends_on_id;
-      if (d.type === "blocks") deps.blocks.push(to);            // r blocks to
+      if (d.type === "blocks") deps.blocks.push(to);
       else if (d.type === "parent-child") deps.parentChild.push(to);
       else if (d.type === "related") deps.related.push(to);
       else if (d.type === "discovered-from") deps.discoveredFrom.push(to);
       else if (d.type === "duplicates") deps.duplicates.push(to);
     }
-    // blockedBy: other issues whose "blocks" edge points at r
     for (const o of rows) {
       if (o.id === r.id) continue;
       for (const d of o.dependencies || []) {
@@ -143,18 +377,17 @@ async function enrich(rows) {
     r._parents = deps.parentChild;
     r._mergedSha = MERGED_RE.exec(r.close_reason || "")?.[1] || null;
     r._candidates = r.status === "closed" ? candidateShas(r) : [];
-    // closed blocking: is r blocked by a still-open issue?
     r._openBlockedBy = deps.blockedBy.filter((id) => byId.get(id)?.status !== "closed");
   }
-  // commit linkage: verify candidate SHAs of closed issues against the git repo.
-  // "landed" = reachable from origin/main; "branchOnly" = real commit, never landed.
+
   const closedRows = rows.filter((r) => r.status === "closed");
   const allCandidates = closedRows.flatMap((r) => [r._mergedSha, ...r._candidates].filter(Boolean));
   await resolveShas(allCandidates);
   const resolved = allCandidates.map((s) => aliasCache.get(s) || s);
   await verifyShas(resolved);
   const cls = (s) => { const f = aliasCache.get(s); return shaFresh(f || s) || false; };
-  const toObj = (s) => { const f = aliasCache.get(s) || s; return { sha: f, short: s, url: `${REPO_WEB}/commit/${f}`, where: cls(s) }; };
+  const repo = repoWeb(linkDir());
+  const toObj = (s) => { const f = aliasCache.get(s) || s; return { sha: f, short: s, url: repo ? `${repo}/commit/${f}` : null, where: cls(s) }; };
   for (const r of closedRows) {
     const refs = [...new Set([r._mergedSha, ...r._candidates].filter(Boolean))];
     const key = (s) => aliasCache.get(s) || s;
@@ -163,7 +396,7 @@ async function enrich(rows) {
     const branchOnly = uniqBy(refs.filter((s) => cls(s) === "branch").map(toObj));
     const unverified = [...new Set(refs.filter((s) => cls(s) === false))];
     const mergedFull = r._mergedSha ? (aliasCache.get(r._mergedSha) || r._mergedSha) : null;
-    const mergedShaOnMain = r._mergedSha && cls(r._mergedSha) === "main" ? { sha: mergedFull, url: `${REPO_WEB}/commit/${mergedFull}` } : null;
+    const mergedShaOnMain = r._mergedSha && cls(r._mergedSha) === "main" ? { sha: mergedFull, url: repo ? `${repo}/commit/${mergedFull}` : null } : null;
     r._landed = { merged: mergedShaOnMain, commits: onMain, branchOnly, unverified, linked: onMain.length > 0 };
   }
   for (const r of rows) if (r.status !== "closed") r._landed = null;
@@ -173,12 +406,13 @@ async function enrich(rows) {
 async function issues(db) {
   const hit = cache.get(db);
   if (hit && Date.now() - hit.at < TTL) return hit.data;
+  LINK_DB = db;
   const data = enrich(await rawIssues(db));
   cache.set(db, { at: Date.now(), data });
   return data;
 }
 
-// ---- single-flight write queue ----
+// ── SERIALIZED WRITE QUEUE ──────────────────────────────────────────────────
 let writeChain = Promise.resolve();
 function queued(fn) {
   const next = writeChain.then(fn, fn);
@@ -187,12 +421,16 @@ function queued(fn) {
 }
 
 async function audit(entry) {
-  try { await appendFile(new URL("./writes-audit.jsonl", import.meta.url), JSON.stringify(entry) + "\n"); } catch {}
+  try {
+    await appendFile(new URL("./writes-audit.jsonl", import.meta.url), JSON.stringify(entry) + "\n");
+  } catch {}
 }
 
 function bdRun(db, args) {
+  const dir = DBS[db];
+  if (!dir) return Promise.resolve({ ok: false, err: `unknown board: ${db}` });
   return new Promise((resolve) => {
-    execFile("bd", ["-C", DBS[db], ...args], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile("bd", ["-C", dir, ...args], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({ ok: !err, err: err?.message ?? null, stdout, stderr });
     });
   });
@@ -232,8 +470,6 @@ const WRITE_WHITELIST = {
     if (args.length <= 2) throw new Error("nothing to update");
     return bdWriteQ(db, args, b.actor, "update");
   },
-  // Agent queue: assign N issues to an agent in one dispatch (rd94.5).
-  // Per issue: bd update --assignee <agent> --add-label queued, plus a routing comment.
   async queue(db, b) {
     const ids = Array.isArray(b.ids) ? b.ids.filter(validId).slice(0, 50) : [];
     const agent = String(b.agent || "").trim().slice(0, 80);
@@ -255,34 +491,37 @@ const WRITE_WHITELIST = {
   },
 };
 
-// Debounced auto-commit of the audit log (append-only evidence in git, per coord).
 let commitTimer = null;
 function auditCommit() {
+  if (!CONFIG.auditGitCommit) return;
   if (commitTimer) return;
   commitTimer = setTimeout(() => {
     commitTimer = null;
     const dir = new URL(".", import.meta.url).pathname;
     execFile("git", ["-C", dir, "add", "writes-audit.jsonl"], (err) => {
-      if (err) return console.error("audit commit add:", err.message);
+      if (err) return;
       execFile("git", ["-C", dir, "commit", "-q", "-m", `audit log @ ${new Date().toISOString()}`], () => {});
     });
   }, 30_000);
 }
 
+// ── HTTP SERVER ─────────────────────────────────────────────────────────────
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   try {
-    // Screenshot/image upload (rd94.7): raw bytes, metadata via query string.
-    // Stored under uploads/, linked as a comment with an internal /uploads/ path.
     if (req.method === "POST" && url.pathname === "/api/upload") {
       const id = url.searchParams.get("id") || "";
-      const db = DBS[url.searchParams.get("db")] ? url.searchParams.get("db") : "cap";
+      const db = dbKey(url.searchParams.get("db"));
       const name = (url.searchParams.get("name") || "screenshot.png").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
       if (!validId(id)) { res.writeHead(400); res.end(JSON.stringify({ ok: false, err: "bad id" })); return; }
       if (!/\.(png|jpe?g|gif|webp)$/i.test(name)) { res.writeHead(400); res.end(JSON.stringify({ ok: false, err: "png/jpg/gif/webp only" })); return; }
       const chunks = [];
       let size = 0;
-      for await (const c of req) { size += c.length; if (size > 10 * 1024 * 1024) { res.writeHead(413); res.end(JSON.stringify({ ok: false, err: "max 10MB" })); return; } chunks.push(c); }
+      for await (const c of req) {
+        size += c.length;
+        if (size > 10 * 1024 * 1024) { res.writeHead(413); res.end(JSON.stringify({ ok: false, err: "max 10MB" })); return; }
+        chunks.push(c);
+      }
       const rows = await issues(db);
       if (!rows.some((r) => r.id === id)) { res.writeHead(400); res.end(JSON.stringify({ ok: false, err: `unknown issue ${id}` })); return; }
       await mkdir(new URL("./uploads/", import.meta.url), { recursive: true });
@@ -298,8 +537,8 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: r.ok, err: r.err, file }));
       return;
     }
+
     if (url.pathname.startsWith("/uploads/") && /^\/uploads\/[0-9]+-[a-zA-Z0-9._-]+$/.test(url.pathname)) {
-      // fixed content-type by extension; path shape prevents traversal
       const ext = url.pathname.split(".").pop().toLowerCase();
       const type = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" }[ext];
       if (!type) { res.writeHead(404); res.end(); return; }
@@ -310,6 +549,7 @@ const server = http.createServer(async (req, res) => {
       } catch { res.writeHead(404); res.end(); }
       return;
     }
+
     if (req.method === "POST" && url.pathname.startsWith("/api/write/")) {
       const op = url.pathname.slice("/api/write/".length);
       const fn = WRITE_WHITELIST[op];
@@ -317,34 +557,71 @@ const server = http.createServer(async (req, res) => {
       let body = "";
       for await (const c of req) body += c;
       const b = json(body) || {};
-      const db = DBS[b.db] ? b.db : "cap";
-      // validate issue exists in current export (queue validates its own id list)
+      const db = dbKey(b.db);
       if (["comment", "close", "reopen", "update"].includes(op)) {
         const rows = await issues(db);
         if (!rows.some((r) => r.id === b.id)) { res.writeHead(400); res.end(JSON.stringify({ ok: false, err: `unknown issue ${b.id}` })); return; }
       }
       const r = await fn(db, b);
-      cache.delete(db); // next read is fresh
+      cache.delete(db);
       auditCommit();
       res.writeHead(r.ok ? 200 : 500, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: r.ok, err: r.err, results: r.results, output: (r.stdout || r.stderr || "").slice(0, 2000) }));
       return;
     }
-    if (url.pathname === "/api/issues") {
-      const rows = await issues(url.searchParams.get("db") || "cap");
+
+    if (url.pathname === "/api/dbs") {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(rows));
+      res.end(JSON.stringify({
+        ok: true,
+        dbs: Object.entries(DB_META).map(([key, m]) => ({ key, label: m.label, dir: m.dir, database: m.dbName })),
+        excluded: DB_EXCLUDED,
+        rule: "a board is a canonical checkout (.git is a directory) holding a tracker no other shown board already has",
+      }));
       return;
     }
+
+    if (url.pathname === "/api/issues") {
+      const key = dbKey(url.searchParams.get("db"));
+      if (!key) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, refused: "no-boards", err: "no beads boards were discovered" }));
+        return;
+      }
+      try {
+        const rows = await issues(key);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(rows));
+      } catch (e) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({
+          ok: false,
+          refused: "could-not-read",
+          db: key,
+          label: DB_META[key]?.label ?? key,
+          dir: DBS[key],
+          why: String(e?.message ?? e),
+        }));
+      }
+      return;
+    }
+
     if (url.pathname === "/" || url.pathname === "/index.html") {
       res.writeHead(200, { "content-type": "text/html" });
       res.end(await readFile(new URL("./index.html", import.meta.url)));
       return;
     }
-    res.writeHead(404); res.end();
+
+    res.writeHead(404);
+    res.end();
   } catch (e) {
     res.writeHead(500, { "content-type": "text/plain" });
     res.end(String(e?.message ?? e));
   }
 });
-server.listen(Number(process.env.PORT) || 7777, process.env.HOST || "100.67.21.109", () => console.log(`beads-ui v2 on http://${process.env.HOST || "100.67.21.109"}:${process.env.PORT || 7777}`));
+
+server.listen(CONFIG.port, CONFIG.host, () => {
+  console.log(`beads-ui listening on http://${CONFIG.host}:${CONFIG.port}`);
+  const dbCount = Object.keys(DBS).length;
+  console.log(`discovered ${dbCount} beads board(s): ${Object.keys(DBS).join(", ") || "(none)"}`);
+});

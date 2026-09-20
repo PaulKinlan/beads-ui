@@ -1,0 +1,15 @@
+{
+  "host": "127.0.0.1",
+  "port": 7777,
+  "scanDirs": ["."],
+  "denyDirs": [
+    "worktrees",
+    ".cache",
+    ".local",
+    "node_modules",
+    ".npm",
+    "tmp",
+    "uploads"
+  ],
+  "aliases": {}
+}

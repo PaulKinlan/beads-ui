@@ -247,9 +247,12 @@
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script>
-const DBS = { cap:"chrome-agent-platform", journal:"journal" };
+// The board list comes from the server (/api/dbs), which discovers the canonical checkouts on disk.
+// It used to be a second hardcoded map here, so the switcher and the server could disagree about
+// which boards exist. Filled before the first load; `ui.db` defaults to the first one.
+let DBS = {};
 let issues = [], route = { view:"list" }, refreshTimer = null;
-let ui = { view:"list", q:"", st:"open", pr:"", db:"cap", select:false };
+let ui = { view:"list", q:"", st:"open", pr:"", db:"", select:false };
 let selection = new Set();
 
 /* --- drawn icon set (authored SVG, one stroke weight) --- */
@@ -287,21 +290,58 @@ function ago(iso){ if(!iso) return ""; const s=(Date.now()-new Date(iso))/1000;
 function toast(msg, isErr){ const t=document.getElementById("toast");
   t.innerHTML = (isErr?"<span class='err'>":"")+esc(msg)+(isErr?"</span>":"");
   t.classList.add("show"); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("show"), 4000); }
-const shortId = (id) => id.replace(/^chrome-agent-platform-/,"");
+const shortId = (id) => {
+  if (!id) return "";
+  const curDb = (window.__dbs || []).find((d) => d.key === ui.db);
+  if (curDb && id.startsWith(curDb.key + "-")) return id.slice(curDb.key.length + 1);
+  if (curDb && curDb.database && id.startsWith(curDb.database.replace(/_/g, "-") + "-")) {
+    return id.slice(curDb.database.length + 1);
+  }
+  const m = id.match(/^.*?-([a-z0-9]+(?:\.[0-9]+)?)$/i);
+  return m ? m[1] : id;
+};
+
+async function loadDbs(){
+  // The boundary the server chose, and the directories it found and left out. Failure here must not
+  // take the dashboard down: it falls back to an empty switcher and says why.
+  try {
+    const r = await fetch("/api/dbs");
+    const data = await r.json();
+    if (!data?.ok || !data.dbs?.length) { showToast(data?.err || "no beads boards were found", true); return; }
+    DBS = Object.fromEntries(data.dbs.map((d) => [d.key, d.label]));
+    window.__dbs = data.dbs;
+    window.__excluded = data.excluded ?? [];
+    if (!DBS[ui.db]) ui.db = data.dbs[0].key;
+    render();
+  } catch (e) { showToast("could not list the boards: " + (e?.message ?? e), true); }
+}
 
 async function load(manual){
   const db = ui.db;
   const upd = document.getElementById("upd");
-  upd.textContent = `syncing ${DBS[db]}…`;
+  if (!DBS[db]) { await loadDbs(); if (!DBS[ui.db]) { upd.textContent = "no beads boards found"; return; } }
+  upd.textContent = `syncing ${DBS[ui.db]}…`;
   try {
     const r = await fetch(`/api/issues?db=${db}`);
     const data = await r.json();
     if (db !== ui.db) return;               // user switched db mid-flight — drop stale fetch
+    if (data && data.ok === false) {
+      // COULD NOT READ is not NOTHING OPEN. An empty board would say "you have no open work"; this
+      // says which board could not be read and why, which is what a person needs to fix it.
+      issues = [];
+      upd.innerHTML = `<span class="err">could not read <b>${esc(data.label ?? db)}</b>: ${esc(data.why ?? data.refused)}</span>`;
+      render();
+      return;
+    }
     issues = data;
-    upd.textContent = `${issues.length} beads · ${DBS[db]} · synced ${new Date().toLocaleTimeString()}`;
+    const openish = issues.filter((r) => r.status !== "closed" && r.status !== "deferred").length;
+    const deferred = issues.filter((r) => r.status === "deferred").length;
+    // "open" here EXCLUDES deferred (this board's definition, and its filter); `bd list` INCLUDES it,
+    // which is the only reason the two numbers differ on a board that has deferred work.
+    upd.textContent = `${openish} open${deferred ? ` + ${deferred} deferred` : ""} · ${issues.length} total · ${DBS[db]} · synced ${new Date().toLocaleTimeString()}`;
     render();
-  } catch {
-    upd.textContent = `sync failed — showing last data for ${DBS[ui.db]}`;
+  } catch (e) {
+    upd.innerHTML = `<span class="err">sync failed — showing last data for ${esc(DBS[ui.db] ?? ui.db)}</span>`;
     return;
   }
   clearTimeout(refreshTimer); refreshTimer = setTimeout(()=>load(false), 30000);
@@ -380,8 +420,8 @@ function controls(){
       <option value=""${ui.pr===""?" selected":""}>All priorities</option>
       ${[0,1,2,3,4].map(p=>`<option value="${p}"${ui.pr===String(p)?" selected":""}>P${p}</option>`).join("")}
     </select>
-    <select id="db" onchange="onFilter('db',this.value)" title="Database">
-      ${Object.entries(DBS).map(([k,v])=>`<option value="${k}"${ui.db===k?" selected":""}>${v}</option>`).join("")}
+    <select id="db" onchange="onFilter('db',this.value)" title="Board — one per project; the server picks the canonical checkout and hides worktree copies">
+      ${Object.entries(DBS).map(([k,v])=>{const d=(window.__dbs||[]).find(x=>x.key===k); return `<option value="${k}"${ui.db===k?" selected":""} title="${esc(d?.dir??"")}">${esc(v)}</option>`;}).join("")}
     </select>
     <span class="seg" role="tablist">
       <button class="${ui.view==='list'?'on':''}" onclick="setView('list')">List</button>
@@ -395,7 +435,7 @@ function qbar(){
   if(!ui.select || selection.size===0) return "";
   return `<div class="qbar">
     <span class="n">${selection.size} selected</span>
-    <input type="text" id="agent" class="btn" style="padding:5px 10px" placeholder="agent name (e.g. cap-flash-a)">
+    <input type="text" id="agent" class="btn" style="padding:5px 10px" placeholder="agent name (e.g. worker-1)">
     <button class="btn primary" onclick="dispatchQueue()">Dispatch</button>
     <button class="btn" onclick="selection.clear();render()">Clear</button>
   </div>`;
@@ -645,7 +685,7 @@ window.addEventListener("hashchange", ()=>{
 (function(){ const h = location.hash; const m = h.match(/^#\/issue\/(.+)$/);
   route = m ? { view:"detail", id:decodeURIComponent(m[1]) } : { view:"list" };
   if(!m && (h==="#kanban" || h==="#audit")) ui.view = h.slice(1);
-  load(true); })();
+  loadDbs().then(()=>load(true)); })();
 </script>
 </body>
 </html>
