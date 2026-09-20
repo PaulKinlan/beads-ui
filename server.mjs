@@ -129,12 +129,23 @@ const DBS = Object.create(null);      // key -> repo directory
 const DB_META = Object.create(null);  // key -> { label, dir, dbName }
 let DB_EXCLUDED = [];                 // [{ dir, reason }]
 
+/**
+ * The database a directory holds, or null with the reason it is not one.
+ *
+ * "Has a .beads directory" is not "is a database": bd needs a config and a Dolt database, and a
+ * directory missing either is excluded BY NAME here rather than rendered as an empty board later.
+ * (A board that is genuinely empty and a board that cannot be read are different facts, and the
+ * dashboard exists to be read by a person deciding what to do next.)
+ */
 function dbNameIn(dir) {
-  try {
-    const entries = readdirSync(path.join(dir, ".beads", "embeddeddolt"), { withFileTypes: true });
-    const db = entries.find((e) => e.isDirectory());
-    return db ? db.name : null;
-  } catch { return null; }
+  const beads = path.join(dir, ".beads");
+  if (!existsSync(path.join(beads, "config.yaml"))) return { dbName: null, why: "no beads configuration (config.yaml)" };
+  let entries;
+  try { entries = readdirSync(path.join(beads, "embeddeddolt"), { withFileTypes: true }); }
+  catch { return { dbName: null, why: "no embeddeddolt directory" }; }
+  const db = entries.find((e) => e.isDirectory() && existsSync(path.join(beads, "embeddeddolt", e.name, ".dolt")));
+  if (!db) return { dbName: null, why: "no Dolt database under .beads/embeddeddolt" };
+  return { dbName: db.name };
 }
 
 const safeDirs = (dir) => {
@@ -154,8 +165,9 @@ function discoverDatabases() {
   // 1. Explicit databases from config
   for (const [key, dir] of Object.entries(CONFIG.explicitDbs)) {
     if (existsSync(path.join(dir, ".beads"))) {
-      const dbName = dbNameIn(dir) || key;
-      found.push({ dir, dbName, key });
+      const { dbName, why } = dbNameIn(dir);
+      if (dbName) found.push({ dir, dbName, key });
+      else excluded.push({ dir, reason: why });
     } else {
       excluded.push({ dir, reason: "configured directory does not contain a .beads tracker" });
     }
@@ -164,8 +176,9 @@ function discoverDatabases() {
   // 2. Explicit directories from CLI/env
   for (const dir of CONFIG.explicitDirs) {
     if (existsSync(path.join(dir, ".beads"))) {
-      const dbName = dbNameIn(dir) || path.basename(dir);
-      found.push({ dir, dbName, key: path.basename(dir) });
+      const { dbName, why } = dbNameIn(dir);
+      if (dbName) found.push({ dir, dbName, key: path.basename(dir) });
+      else excluded.push({ dir, reason: why });
     } else {
       excluded.push({ dir, reason: "specified directory does not contain a .beads tracker" });
     }
@@ -190,12 +203,12 @@ function discoverDatabases() {
         continue;
       }
       if (existsSync(path.join(full, ".beads"))) {
-        const dbName = dbNameIn(full);
+        const { dbName, why } = dbNameIn(full);
         const isCanonical = existsSync(path.join(full, ".git")) && statSync(path.join(full, ".git")).isDirectory();
         if (!isCanonical) {
           excluded.push({ dir: full, reason: "not a canonical checkout (.git is a file: a linked worktree, or no repo at all)" });
         } else if (!dbName) {
-          excluded.push({ dir: full, reason: "no database found under .beads/embeddeddolt" });
+          excluded.push({ dir: full, reason: why });
         } else {
           found.push({ dir: full, dbName, key: path.basename(full) });
         }
@@ -335,8 +348,17 @@ function json(out) {
 
 async function rawIssues(db) {
   const dir = DBS[db];
-  if (!dir) return [];
-  const { stdout } = await run("bd", ["-C", dir, "export", "--all"], { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 });
+  if (!dir) throw new Error(`no directory for board '${db}'`);
+  const { stdout, stderr } = await run("bd", ["-C", dir, "export", "--all"], { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 });
+  if (stdout.trim() === "") {
+    // bd's own words are the reason, and they arrive on stderr. A permissions warning is NOT a
+    // failure (a real board can be world-readable); a missing configuration or database IS.
+    const diagnostic = String(stderr ?? "")
+      .split("\n")
+      .filter((l) => /no beads configuration|using default database name|no such|not found|cannot|error/i.test(l))
+      .join(" ");
+    if (diagnostic) throw new Error(diagnostic.trim());
+  }
   return stdout.split("\n").filter(Boolean)
     .map((l) => { try { return JSON.parse(l); } catch { return null; } })
     .filter(Boolean)
