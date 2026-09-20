@@ -98,12 +98,16 @@ Create `beads-ui.json` in the working directory (or specify via `--config`):
 
 See `beads-ui.example.json` for a complete template.
 
-## Architecture
+## Architecture & Discovery Discipline
 
 - **HTTP Server**: Pure Node.js `node:http`, zero third-party dependencies.
 - **Frontend**: Single vanilla HTML/CSS/JS file (`index.html`). No build or bundle steps needed.
 - **Writes**: Serialized single-flight command queue. All UI updates shell out through `bd -C <repo> <command>` to protect embedded Dolt databases from concurrent write collisions.
-- **Canonical Repo Filter**: Only directories with a real `.git/` folder are treated as primary boards. Git worktrees (where `.git` is a pointer file) and duplicate database copies are automatically excluded from the project switcher.
+- **Canonical Repo Filter & Trust Boundary**:
+  - **Excludes Linked Worktrees**: The discovery engine checks whether `.git` is a directory rather than a file. In Git, linked worktrees have `.git` as a file referencing the main worktree metadata. This single check structurally excludes worktree copies by construction without brittle path regexes.
+  - **Integrity Validation**: Verifies that a discovered `.beads` directory actually holds valid configuration (`.beads/config.yaml`) and an active Dolt database (`.beads/embeddeddolt/<db>/.dolt`), preventing half-initialized checkouts from cluttering the board list.
+  - **One Entry per Tracker**: Checkouts sharing the exact same underlying Dolt database (such as private backup clones) are detected by database identity; the primary canonical checkout is listed, and duplicates are reported under `/api/dbs` as excluded with the reason.
+  - **Fail-Loud Diagnostics**: If `bd export --all` fails or emits diagnostics on stderr, the dashboard displays a clear `could-not-read` named refusal banner instead of misrepresenting unreadable databases as "empty" boards.
 
 ## License
 
