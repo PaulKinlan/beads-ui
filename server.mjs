@@ -148,6 +148,18 @@ function dbNameIn(dir) {
   return { dbName: db.name };
 }
 
+function isJournalEnabled(dir) {
+  if (!dir) return false;
+  const cfgPath = path.join(dir, ".beads", "config.yaml");
+  try {
+    if (!existsSync(cfgPath)) return false;
+    const raw = readFileSync(cfgPath, "utf8");
+    return /^\s*events-journal\s*:\s*(?:true|"true"|'true'|1|yes)\s*(?:#.*)?$/mi.test(raw);
+  } catch {
+    return false;
+  }
+}
+
 const safeDirs = (dir) => {
   try {
     return readdirSync(dir, { withFileTypes: true })
@@ -425,13 +437,409 @@ async function enrich(rows) {
   return rows;
 }
 
-async function issues(db) {
-  const hit = cache.get(db);
-  if (hit && Date.now() - hit.at < TTL) return hit.data;
-  LINK_DB = db;
-  const data = enrich(await rawIssues(db));
-  cache.set(db, { at: Date.now(), data });
-  return data;
+// ── PER-BOARD STATE & LIVE EVENT STREAMING ──────────────────────────────────
+const REBASELINE_MS = Number(process.env.BEADS_REBASELINE_MS) || 120_000;
+const boards = new Map(); // db -> boardState
+
+function getBoard(db) {
+  let b = boards.get(db);
+  if (!b) {
+    b = {
+      db,
+      rawById: new Map(),
+      enriched: null,
+      at: 0,
+      seq: 0,
+      tailProc: null,
+      rebaselineTimer: null,
+      idleTimer: null,
+      clients: new Set(),
+      rebaselining: null,
+      pendingEvents: [],
+      debounceTimer: null,
+    };
+    boards.set(db, b);
+  }
+  return b;
+}
+
+function broadcastSSE(board, event, data) {
+  if (!board.clients || !board.clients.size) return;
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const client of board.clients) {
+    try {
+      client.write(payload);
+    } catch {}
+  }
+}
+
+async function readJournalHeadSeq(db, sinceSeq = 0) {
+  const dir = DBS[db];
+  if (!dir || !isJournalEnabled(dir)) return 0;
+  return new Promise((resolve) => {
+    execFile("bd", ["-C", dir, "events", "tail", "--since", String(sinceSeq)], { timeout: 10_000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        if (String(stderr || "").includes("events_journal_truncated") && sinceSeq > 0) {
+          readJournalHeadSeq(db, 0).then(resolve);
+          return;
+        }
+        resolve(sinceSeq);
+        return;
+      }
+      const lines = (stdout || "").split("\n").filter(Boolean);
+      let head = sinceSeq;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        try {
+          const rec = JSON.parse(lines[i]);
+          if (rec && typeof rec.seq === "number") {
+            head = rec.seq;
+            break;
+          }
+        } catch {}
+      }
+      resolve(head);
+    });
+  });
+}
+
+function applyJournalRecord(board, rec) {
+  if (!rec || typeof rec.seq !== "number") return;
+  if (rec.seq <= board.seq) return;
+  board.seq = rec.seq;
+
+  const op = rec.op;
+  const issueId = rec.issue_id;
+
+  if (op === "create") {
+    const raw = rec.issue || { id: issueId };
+    board.rawById.set(issueId, {
+      ...raw,
+      comments: [],
+      dependencies: [],
+      is_blocked: Boolean(raw.is_blocked),
+    });
+  } else if (op === "update" || op === "close") {
+    const prev = board.rawById.get(issueId) || {};
+    const raw = rec.issue || {};
+    const updated = {
+      ...prev,
+      ...raw,
+      comments: prev.comments || [],
+      dependencies: prev.dependencies || [],
+      is_blocked: Boolean(raw.is_blocked),
+    };
+    if (raw.status !== "closed" && prev.status === "closed") {
+      delete updated.closed_at;
+      delete updated.close_reason;
+    }
+    board.rawById.set(issueId, updated);
+  } else if (op === "comment") {
+    let issue = board.rawById.get(issueId);
+    if (!issue) {
+      issue = { ...(rec.issue || { id: issueId }), comments: [], dependencies: [] };
+      board.rawById.set(issueId, issue);
+    } else if (rec.issue) {
+      Object.assign(issue, rec.issue, {
+        comments: issue.comments || [],
+        dependencies: issue.dependencies || [],
+        is_blocked: Boolean(rec.issue.is_blocked),
+      });
+    }
+    if (rec.comment && rec.comment.id) {
+      const comments = issue.comments || [];
+      const idx = comments.findIndex((c) => c.id === rec.comment.id);
+      if (idx >= 0) comments[idx] = rec.comment;
+      else comments.push(rec.comment);
+      issue.comments = comments;
+    }
+  } else if (op === "dep_add") {
+    let issue = board.rawById.get(issueId);
+    if (!issue) {
+      issue = { ...(rec.issue || { id: issueId }), comments: [], dependencies: [] };
+      board.rawById.set(issueId, issue);
+    } else if (rec.issue) {
+      Object.assign(issue, rec.issue, {
+        comments: issue.comments || [],
+        dependencies: issue.dependencies || [],
+        is_blocked: Boolean(rec.issue.is_blocked),
+      });
+    }
+    if (rec.dep && rec.dep.target && rec.dep.kind) {
+      const deps = issue.dependencies || [];
+      const exists = deps.some((d) => d.depends_on_id === rec.dep.target && d.type === rec.dep.kind);
+      if (!exists) {
+        deps.push({
+          issue_id: issueId,
+          depends_on_id: rec.dep.target,
+          type: rec.dep.kind,
+          created_at: rec.ts || new Date().toISOString(),
+          created_by: rec.actor || "",
+          metadata: rec.dep.metadata || "{}",
+        });
+        issue.dependencies = deps;
+      }
+    }
+  } else if (op === "dep_remove") {
+    let issue = board.rawById.get(issueId);
+    if (!issue) {
+      issue = { ...(rec.issue || { id: issueId }), comments: [], dependencies: [] };
+      board.rawById.set(issueId, issue);
+    } else if (rec.issue) {
+      Object.assign(issue, rec.issue, {
+        comments: issue.comments || [],
+        dependencies: issue.dependencies || [],
+        is_blocked: Boolean(rec.issue.is_blocked),
+      });
+    }
+    if (rec.dep && rec.dep.target && rec.dep.kind && issue.dependencies) {
+      issue.dependencies = issue.dependencies.filter(
+        (d) => !(d.depends_on_id === rec.dep.target && d.type === rec.dep.kind)
+      );
+    }
+  } else if (op === "delete") {
+    board.rawById.delete(issueId);
+    for (const other of board.rawById.values()) {
+      if (other.dependencies) {
+        other.dependencies = other.dependencies.filter((d) => d.depends_on_id !== issueId);
+      }
+    }
+  }
+}
+
+async function syncJournalTail(db) {
+  const dir = DBS[db];
+  const board = getBoard(db);
+  if (!dir || !isJournalEnabled(dir) || !board.enriched) return false;
+  return new Promise((resolve) => {
+    execFile("bd", ["-C", dir, "events", "tail", "--since", String(board.seq)], { timeout: 10_000, maxBuffer: 32 * 1024 * 1024 }, async (err, stdout, stderr) => {
+      if (err) {
+        if (String(stderr || "").includes("events_journal_truncated")) {
+          board.seq = 0;
+          try { await rebaselineBoard(db); } catch {}
+        }
+        resolve(false);
+        return;
+      }
+      const lines = (stdout || "").split("\n").filter(Boolean);
+      let applied = 0;
+      let lastOp = "update";
+      let lastIssueId = null;
+      for (const line of lines) {
+        try {
+          const rec = JSON.parse(line);
+          if (rec && typeof rec.seq === "number" && rec.seq > board.seq) {
+            applyJournalRecord(board, rec);
+            applied++;
+            lastOp = rec.op || lastOp;
+            lastIssueId = rec.issue_id || lastIssueId;
+          }
+        } catch {}
+      }
+      if (applied > 0) {
+        clearTimeout(board.debounceTimer);
+        board.debounceTimer = null;
+        LINK_DB = board.db;
+        board.enriched = await enrich([...board.rawById.values()].map((r) => ({
+          ...r,
+          comments: [...(r.comments || [])],
+          dependencies: [...(r.dependencies || [])],
+        })));
+        board.at = Date.now();
+        cache.set(board.db, { at: board.at, data: board.enriched });
+        broadcastSSE(board, "update", {
+          seq: board.seq,
+          op: lastOp,
+          issue_id: lastIssueId,
+          at: board.at,
+          issues: board.enriched,
+        });
+      }
+      resolve(applied > 0);
+    });
+  });
+}
+
+function scheduleEnrich(board, lastOp, lastIssueId) {
+  clearTimeout(board.debounceTimer);
+  board.debounceTimer = setTimeout(async () => {
+    board.debounceTimer = null;
+    try {
+      LINK_DB = board.db;
+      board.enriched = await enrich([...board.rawById.values()].map((r) => ({
+        ...r,
+        comments: [...(r.comments || [])],
+        dependencies: [...(r.dependencies || [])],
+      })));
+      board.at = Date.now();
+      cache.set(board.db, { at: board.at, data: board.enriched });
+      broadcastSSE(board, "update", {
+        seq: board.seq,
+        op: lastOp,
+        issue_id: lastIssueId,
+        at: board.at,
+        issues: board.enriched,
+      });
+    } catch (e) {
+      console.error(`Error enriching board ${board.db}:`, e);
+    }
+  }, 40);
+}
+
+async function rebaselineBoard(db) {
+  const board = getBoard(db);
+  if (board.rebaselining) return board.rebaselining;
+
+  board.rebaselining = (async () => {
+    const dir = DBS[db];
+    if (!dir) throw new Error(`no directory for board '${db}'`);
+    const enabled = isJournalEnabled(dir);
+    let headSeq = 0;
+    if (enabled) {
+      try { headSeq = await readJournalHeadSeq(db, board.seq); } catch {}
+    }
+    const rows = await rawIssues(db);
+    board.rawById = new Map(rows.map((r) => [r.id, {
+      ...r,
+      comments: r.comments || [],
+      dependencies: r.dependencies || [],
+    }]));
+    if (headSeq > board.seq) board.seq = headSeq;
+    if (board.pendingEvents.length) {
+      const pending = board.pendingEvents.filter((e) => e.seq > board.seq);
+      board.pendingEvents = [];
+      for (const rec of pending) {
+        applyJournalRecord(board, rec);
+      }
+    }
+    LINK_DB = db;
+    board.enriched = await enrich([...board.rawById.values()].map((r) => ({
+      ...r,
+      comments: [...(r.comments || [])],
+      dependencies: [...(r.dependencies || [])],
+    })));
+    board.at = Date.now();
+    cache.set(db, { at: board.at, data: board.enriched });
+    broadcastSSE(board, "snapshot", {
+      seq: board.seq,
+      journalEnabled: enabled,
+      at: board.at,
+      issues: board.enriched,
+    });
+    return board.enriched;
+  })();
+
+  try {
+    return await board.rebaselining;
+  } finally {
+    board.rebaselining = null;
+  }
+}
+
+function startTailer(db) {
+  const board = getBoard(db);
+  const dir = DBS[db];
+  if (!dir || !isJournalEnabled(dir) || board.clients.size === 0) return;
+  if (board.tailProc) return;
+
+  if (board.idleTimer) {
+    clearTimeout(board.idleTimer);
+    board.idleTimer = null;
+  }
+
+  if (!board.rebaselineTimer) {
+    board.rebaselineTimer = setInterval(async () => {
+      if (board.clients.size === 0 || !isJournalEnabled(DBS[db])) {
+        clearInterval(board.rebaselineTimer);
+        board.rebaselineTimer = null;
+        return;
+      }
+      try {
+        await rebaselineBoard(db);
+      } catch (e) {
+        console.error(`Periodic rebaseline error for ${db}:`, e);
+      }
+    }, REBASELINE_MS);
+  }
+
+  const proc = spawn("bd", ["-C", dir, "events", "tail", "--since", String(board.seq), "--follow"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  board.tailProc = proc;
+
+  let stdoutBuf = "";
+  let stderrBuf = "";
+
+  proc.stdout.on("data", (chunk) => {
+    stdoutBuf += chunk.toString("utf8");
+    const lines = stdoutBuf.split("\n");
+    stdoutBuf = lines.pop(); // keep partial line
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const rec = JSON.parse(trimmed);
+        if (rec && typeof rec.seq === "number") {
+          if (board.rebaselining) {
+            board.pendingEvents.push(rec);
+          } else {
+            applyJournalRecord(board, rec);
+            scheduleEnrich(board, rec.op, rec.issue_id);
+          }
+        }
+      } catch {}
+    }
+  });
+
+  proc.stderr.on("data", (chunk) => {
+    stderrBuf += chunk.toString("utf8");
+  });
+
+  proc.on("close", (code) => {
+    if (board.tailProc === proc) board.tailProc = null;
+    if (stderrBuf.includes("events_journal_truncated")) {
+      board.seq = 0;
+      rebaselineBoard(db).then(() => {
+        if (board.clients.size > 0 && isJournalEnabled(dir)) {
+          setTimeout(() => startTailer(db), 1000);
+        }
+      });
+      return;
+    }
+    if (code !== 0 && board.clients.size > 0 && isJournalEnabled(dir)) {
+      setTimeout(() => startTailer(db), 1000);
+    }
+  });
+}
+
+function stopTailer(db) {
+  const board = boards.get(db);
+  if (!board) return;
+  if (board.tailProc) {
+    try { board.tailProc.kill(); } catch {}
+    board.tailProc = null;
+  }
+  if (board.rebaselineTimer) {
+    clearInterval(board.rebaselineTimer);
+    board.rebaselineTimer = null;
+  }
+  clearTimeout(board.debounceTimer);
+  board.debounceTimer = null;
+}
+
+async function issues(db, { force = false } = {}) {
+  const board = getBoard(db);
+  const dir = DBS[db];
+  const journalOn = isJournalEnabled(dir);
+  if (!force && board.enriched && board.at > 0) {
+    if (journalOn) {
+      if (!board.tailProc) await syncJournalTail(db);
+      return board.enriched;
+    }
+    if (Date.now() - board.at < TTL) {
+      return board.enriched;
+    }
+  }
+  return rebaselineBoard(db);
 }
 
 // ── SERIALIZED WRITE QUEUE ──────────────────────────────────────────────────
@@ -467,6 +875,10 @@ function bdWriteQ(db, args, actor, what) {
 }
 
 const WRITE_WHITELIST = {
+  async journal(db, b) {
+    const enable = Boolean(b.enabled);
+    return bdWriteQ(db, ["config", "set", "events-journal", enable ? "true" : "false"], b.actor, `journal(${enable ? "on" : "off"})`);
+  },
   async comment(db, b) {
     if (!validId(b.id) || !b.text) throw new Error("id and text required");
     return bdWriteQ(db, ["comment", b.id, String(b.text).slice(0, 20000)], b.actor, "comment");
@@ -554,6 +966,13 @@ const server = http.createServer(async (req, res) => {
       const text = `${caption ? caption + "\n\n" : ""}![${name}](/uploads/${file})`;
       const r = await WRITE_WHITELIST.comment(db, { id, text, actor });
       cache.delete(db);
+      const board = getBoard(db);
+      if (isJournalEnabled(DBS[db]) && board.enriched) {
+        await syncJournalTail(db);
+      } else {
+        board.at = 0;
+        try { await rebaselineBoard(db); } catch {}
+      }
       auditCommit();
       res.writeHead(r.ok ? 200 : 500, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: r.ok, err: r.err, file }));
@@ -585,7 +1004,29 @@ const server = http.createServer(async (req, res) => {
         if (!rows.some((r) => r.id === b.id)) { res.writeHead(400); res.end(JSON.stringify({ ok: false, err: `unknown issue ${b.id}` })); return; }
       }
       const r = await fn(db, b);
-      cache.delete(db);
+      if (op === "journal") {
+        const enable = Boolean(b.enabled);
+        const board = getBoard(db);
+        if (enable) {
+          try { await rebaselineBoard(db); } catch {}
+          if (board.clients.size > 0) {
+            startTailer(db);
+          }
+          broadcastSSE(board, "status", { journalEnabled: true, seq: board.seq, at: board.at });
+        } else {
+          stopTailer(db);
+          broadcastSSE(board, "status", { journalEnabled: false, seq: board.seq, at: board.at });
+        }
+      } else {
+        cache.delete(db);
+        const board = getBoard(db);
+        if (isJournalEnabled(DBS[db]) && board.enriched) {
+          await syncJournalTail(db);
+        } else {
+          board.at = 0;
+          try { await rebaselineBoard(db); } catch {}
+        }
+      }
       auditCommit();
       res.writeHead(r.ok ? 200 : 500, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: r.ok, err: r.err, results: r.results, output: (r.stdout || r.stderr || "").slice(0, 2000) }));
@@ -596,10 +1037,72 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({
         ok: true,
-        dbs: Object.entries(DB_META).map(([key, m]) => ({ key, label: m.label, dir: m.dir, database: m.dbName })),
+        dbs: Object.entries(DB_META).map(([key, m]) => ({
+          key,
+          label: m.label,
+          dir: m.dir,
+          database: m.dbName,
+          journal: isJournalEnabled(m.dir),
+        })),
         excluded: DB_EXCLUDED,
         rule: "a board is a canonical checkout (.git is a directory) holding a tracker no other shown board already has",
       }));
+      return;
+    }
+
+    if (url.pathname === "/api/events") {
+      const key = dbKey(url.searchParams.get("db"));
+      if (!key) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, err: "unknown board" }));
+        return;
+      }
+      const board = getBoard(key);
+      const dir = DBS[key];
+      const journalEnabled = isJournalEnabled(dir);
+
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "keep-alive",
+      });
+      res.write("\n");
+
+      board.clients.add(res);
+      if (board.idleTimer) {
+        clearTimeout(board.idleTimer);
+        board.idleTimer = null;
+      }
+
+      if (!board.enriched) {
+        try {
+          await rebaselineBoard(key);
+        } catch (e) {
+          res.write(`event: error\ndata: ${JSON.stringify({ err: String(e?.message ?? e) })}\n\n`);
+        }
+      }
+
+      res.write(`event: status\ndata: ${JSON.stringify({ journalEnabled, seq: board.seq, at: board.at })}\n\n`);
+      if (journalEnabled) {
+        startTailer(key);
+      }
+
+      const keepAliveTimer = setInterval(() => {
+        try { res.write(": keepalive\n\n"); } catch {}
+      }, 25_000);
+
+      req.on("close", () => {
+        clearInterval(keepAliveTimer);
+        board.clients.delete(res);
+        if (board.clients.size === 0 && !board.idleTimer) {
+          board.idleTimer = setTimeout(() => {
+            board.idleTimer = null;
+            if (board.clients.size === 0) {
+              stopTailer(key);
+            }
+          }, 30_000);
+        }
+      });
       return;
     }
 
@@ -610,8 +1113,9 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ ok: false, refused: "no-boards", err: "no beads boards were discovered" }));
         return;
       }
+      const force = url.searchParams.get("force") === "1";
       try {
-        const rows = await issues(key);
+        const rows = await issues(key, { force });
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(rows));
       } catch (e) {
@@ -641,6 +1145,15 @@ const server = http.createServer(async (req, res) => {
     res.end(String(e?.message ?? e));
   }
 });
+
+function cleanupAllProcesses() {
+  for (const [db] of boards.entries()) {
+    stopTailer(db);
+  }
+}
+process.on("exit", cleanupAllProcesses);
+process.on("SIGINT", () => { cleanupAllProcesses(); process.exit(0); });
+process.on("SIGTERM", () => { cleanupAllProcesses(); process.exit(0); });
 
 server.listen(CONFIG.port, CONFIG.host, () => {
   console.log(`beads-ui listening on http://${CONFIG.host}:${CONFIG.port}`);

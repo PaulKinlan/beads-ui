@@ -236,6 +236,10 @@
     </div>
     <div class="sync" id="upd">loading…</div>
     <div class="grow"></div>
+    <button class="btn" id="jbtn" onclick="toggleJournal()" title="Live events journal: toggle bd config set events-journal">
+      <span class="d" id="jdot" style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#8c959f;margin-right:2px"></span>
+      <span id="jlabel">Events off</span>
+    </button>
     <button class="btn" onclick="load(true)" title="Reload from the live database">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 8a6 6 0 0 1 10.5-4M14 8a6 6 0 0 1-10.5 4"/><path d="M12.5 1v3h-3M3.5 15v-3h3"/></svg>
       Refresh
@@ -254,6 +258,7 @@ let DBS = {};
 let issues = [], route = { view:"list" }, refreshTimer = null;
 let ui = { view:"list", q:"", st:"open", pr:"", db:"", select:false };
 let selection = new Set();
+let es = null, currentEsDb = null, journalEnabled = false, sseConnected = false;
 
 /* --- drawn icon set (authored SVG, one stroke weight) --- */
 const I = {
@@ -301,28 +306,169 @@ const shortId = (id) => {
   return m ? m[1] : id;
 };
 
+function updateJournalBtn(){
+  const jbtn = document.getElementById("jbtn");
+  const jdot = document.getElementById("jdot");
+  const jlabel = document.getElementById("jlabel");
+  if(!jbtn || !jdot || !jlabel) return;
+  const boardName = DBS[ui.db] || ui.db || "board";
+  if(journalEnabled && sseConnected){
+    jdot.style.background = "#1a7f37";
+    jlabel.textContent = "Live events";
+    jbtn.title = `Live events journal active on ${boardName} (click to disable)`;
+  } else if(journalEnabled && !sseConnected){
+    jdot.style.background = "#9a6700";
+    jlabel.textContent = "Connecting…";
+    jbtn.title = `Connecting to live events journal on ${boardName}`;
+  } else {
+    jdot.style.background = "#8c959f";
+    jlabel.textContent = "Events off";
+    jbtn.title = `Events journal is disabled on ${boardName} — polling every 30s (click to enable)`;
+  }
+}
+
+function updateSyncBar(){
+  const upd = document.getElementById("upd");
+  if(!upd) return;
+  const openish = issues.filter((r) => r.status !== "closed" && r.status !== "deferred").length;
+  const deferred = issues.filter((r) => r.status === "deferred").length;
+  const liveState = (journalEnabled && sseConnected) ? "live" : "synced";
+  upd.textContent = `${openish} open${deferred ? ` + ${deferred} deferred` : ""} · ${issues.length} total · ${DBS[ui.db] || ui.db} · ${liveState} ${new Date().toLocaleTimeString()}`;
+}
+
+function resetRefreshTimer(){
+  clearTimeout(refreshTimer);
+  if(!journalEnabled || !sseConnected){
+    refreshTimer = setTimeout(()=>load(false), 30000);
+  }
+}
+
+function renderPreservingDraft(){
+  const cmt = document.getElementById("cmt");
+  const draft = cmt ? {
+    val: cmt.value,
+    start: cmt.selectionStart,
+    end: cmt.selectionEnd,
+    focused: document.activeElement === cmt,
+  } : null;
+  render();
+  if(draft && draft.val){
+    const newCmt = document.getElementById("cmt");
+    if(newCmt){
+      newCmt.value = draft.val;
+      if(draft.focused){
+        newCmt.focus();
+        try { newCmt.setSelectionRange(draft.start, draft.end); } catch {}
+      }
+    }
+  }
+}
+
+function connectEvents(db){
+  if(es && currentEsDb === db) return;
+  if(es){
+    es.close();
+    es = null;
+  }
+  currentEsDb = db;
+  sseConnected = false;
+  updateJournalBtn();
+  if(!db) return;
+  es = new EventSource(`/api/events?db=${encodeURIComponent(db)}`);
+  es.addEventListener("status", (e)=>{
+    try {
+      const data = JSON.parse(e.data);
+      journalEnabled = Boolean(data.journalEnabled);
+      sseConnected = true;
+      updateJournalBtn();
+      updateSyncBar();
+      resetRefreshTimer();
+    } catch {}
+  });
+  es.addEventListener("snapshot", (e)=>{
+    try {
+      const data = JSON.parse(e.data);
+      if(data.issues && currentEsDb === ui.db){
+        issues = data.issues;
+        journalEnabled = Boolean(data.journalEnabled);
+        sseConnected = true;
+        updateJournalBtn();
+        updateSyncBar();
+        renderPreservingDraft();
+      }
+    } catch {}
+  });
+  es.addEventListener("update", (e)=>{
+    try {
+      const data = JSON.parse(e.data);
+      if(data.issues && currentEsDb === ui.db){
+        issues = data.issues;
+        sseConnected = true;
+        updateSyncBar();
+        renderPreservingDraft();
+      }
+    } catch {}
+  });
+  es.onerror = ()=>{
+    sseConnected = false;
+    updateJournalBtn();
+    resetRefreshTimer();
+  };
+}
+
+async function toggleJournal(){
+  const target = !journalEnabled;
+  toast(`${target ? "Enabling" : "Disabling"} live events journal on ${DBS[ui.db] || ui.db}…`);
+  try {
+    const r = await fetch("/api/write/journal", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ db: ui.db, enabled: target, actor: "tracker/ui" }),
+    });
+    const j = await r.json();
+    if(!j.ok){
+      toast(`Journal update failed: ${j.err || j.output || "unknown error"}`, true);
+      return;
+    }
+    journalEnabled = target;
+    const cur = (window.__dbs || []).find((d) => d.key === ui.db);
+    if(cur) cur.journal = target;
+    updateJournalBtn();
+    toast(target ? `Enabled live events journal on ${DBS[ui.db] || ui.db} ✓` : `Disabled events journal on ${DBS[ui.db] || ui.db} (polling every 30s)`);
+    connectEvents(ui.db);
+    await load(true);
+  } catch(e){
+    toast(`Journal update error: ${e.message}`, true);
+  }
+}
+
 async function loadDbs(){
   // The boundary the server chose, and the directories it found and left out. Failure here must not
   // take the dashboard down: it falls back to an empty switcher and says why.
   try {
     const r = await fetch("/api/dbs");
     const data = await r.json();
-    if (!data?.ok || !data.dbs?.length) { showToast(data?.err || "no beads boards were found", true); return; }
+    if (!data?.ok || !data.dbs?.length) { toast(data?.err || "no beads boards were found", true); return; }
     DBS = Object.fromEntries(data.dbs.map((d) => [d.key, d.label]));
     window.__dbs = data.dbs;
     window.__excluded = data.excluded ?? [];
     if (!DBS[ui.db]) ui.db = data.dbs[0].key;
+    const cur = (data.dbs || []).find((d) => d.key === ui.db);
+    journalEnabled = Boolean(cur?.journal);
+    updateJournalBtn();
     render();
-  } catch (e) { showToast("could not list the boards: " + (e?.message ?? e), true); }
+  } catch (e) { toast("could not list the boards: " + (e?.message ?? e), true); }
 }
 
 async function load(manual){
   const db = ui.db;
   const upd = document.getElementById("upd");
   if (!DBS[db]) { await loadDbs(); if (!DBS[ui.db]) { upd.textContent = "no beads boards found"; return; } }
+  connectEvents(db);
   upd.textContent = `syncing ${DBS[ui.db]}…`;
   try {
-    const r = await fetch(`/api/issues?db=${db}`);
+    const url = manual ? `/api/issues?db=${encodeURIComponent(db)}&force=1` : `/api/issues?db=${encodeURIComponent(db)}`;
+    const r = await fetch(url);
     const data = await r.json();
     if (db !== ui.db) return;               // user switched db mid-flight — drop stale fetch
     if (data && data.ok === false) {
@@ -334,17 +480,13 @@ async function load(manual){
       return;
     }
     issues = data;
-    const openish = issues.filter((r) => r.status !== "closed" && r.status !== "deferred").length;
-    const deferred = issues.filter((r) => r.status === "deferred").length;
-    // "open" here EXCLUDES deferred (this board's definition, and its filter); `bd list` INCLUDES it,
-    // which is the only reason the two numbers differ on a board that has deferred work.
-    upd.textContent = `${openish} open${deferred ? ` + ${deferred} deferred` : ""} · ${issues.length} total · ${DBS[db]} · synced ${new Date().toLocaleTimeString()}`;
-    render();
+    updateSyncBar();
+    renderPreservingDraft();
   } catch (e) {
     upd.innerHTML = `<span class="err">sync failed — showing last data for ${esc(DBS[ui.db] ?? ui.db)}</span>`;
     return;
   }
-  clearTimeout(refreshTimer); refreshTimer = setTimeout(()=>load(false), 30000);
+  resetRefreshTimer();
 }
 
 // "open" means not closed and not deferred — in-progress/blocked work is still open work
@@ -448,13 +590,13 @@ async function dispatchQueue(){
   if(!agent){ toast("Enter an agent name", true); return; }
   const ids=[...selection];
   if(!confirm(`Queue ${ids.length} issue${ids.length>1?"s":""} for ${agent}?\n\nWrites: assignee=${agent}, label 'queued', routing comment on each.`)) return;
-  toast(`Dispatching ${ids.length} to ${agent}…`);
+    toast("Dispatching " + ids.length + " to " + agent + "…");
   const r = await fetch(`/api/write/queue`, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({ db: ui.db, ids, agent, actor:"tracker/ui" }) });
   const j = await r.json();
   if(!j.ok){ const bad=(j.results||[]).filter(x=>!x.ok); toast(`Dispatch had failures: ${bad.map(b=>b.id+": "+b.err).join("; ")||j.err||"unknown"}`, true); }
   else toast(`Queued ${ids.length} for ${agent} ✓`);
   selection.clear();
-  await load(true);
+  await load(false);
 }
 
 function issueRow(i, child){
@@ -559,6 +701,10 @@ function onFilter(k,v){
   if(k==="db"){
     selection.clear();                       // ids are db-specific
     if(route.view==="detail") nav("list");   // a detail id may not exist in the other db
+    const cur = (window.__dbs || []).find((d) => d.key === ui.db);
+    journalEnabled = Boolean(cur?.journal);
+    updateJournalBtn();
+    connectEvents(ui.db);
     load(true);                              // fetch immediately — never render the other db's stale rows
     return;
   }
@@ -621,14 +767,17 @@ async function apiWrite(op, body){
   const j = await r.json();
   if(!j.ok){ toast(`Write failed: ${j.err||"unknown"} ${j.output||""}`, true); return false; }
   toast("Written to live DB ✓");
-  await load(true);
+  if(op==="comment"){ const cmt = document.getElementById("cmt"); if(cmt) cmt.value = ""; }
+  await load(false);
   return true;
 }
 async function addComment(id){
   const t = document.getElementById("cmt").value.trim();
   if(!t) return;
   if(!confirm(`Add comment to ${id}?\n\n${t.slice(0,200)}`)) return;
-  if(await apiWrite("comment", { id, text:t })){ renderDetail(id); }
+  if(await apiWrite("comment", { id, text:t })){
+    renderDetail(id);
+  }
 }
 async function uploadShot(id, input){
   const f = input.files && input.files[0];
@@ -641,7 +790,7 @@ async function uploadShot(id, input){
   if(!j.ok){ toast(`Upload failed: ${j.err||"unknown"}`, true); return; }
   toast("Screenshot attached ✓");
   input.value="";
-  await load(true);
+  await load(false);
   renderDetail(id);
 }
 async function writeAct(op, id){
@@ -665,21 +814,16 @@ window.addEventListener("hashchange", ()=>{
   const h = location.hash;
   const m = h.match(/^#\/issue\/(.+)$/);
   route = m ? { view:"detail", id:decodeURIComponent(m[1]) } : { view:"list" };
-  render(); if(route.view==="list") load(false);
+  if(!m && (h==="#kanban" || h==="#audit")) ui.view = h.slice(1);
+  else if(!m && h==="#list" && !["list","kanban","audit"].includes(ui.view)) ui.view = "list";
+  render();
+  if(route.view==="list") load(false);
 });
 // "/" focuses search
 document.addEventListener("keydown", (e)=>{
   if(e.key==="/" && !["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName)){
     e.preventDefault(); const q=document.getElementById("q"); if(q) q.focus();
   }
-});
-window.addEventListener("hashchange", ()=>{
-  const h = location.hash;
-  const m = h.match(/^#\/issue\/(.+)$/);
-  route = m ? { view:"detail", id:decodeURIComponent(m[1]) } : { view:"list" };
-  if(!m && (h==="#kanban" || h==="#audit")) ui.view = h.slice(1);
-  else if(!m && h==="#list" && !["list","kanban","audit"].includes(ui.view)) ui.view = "list";
-  render(); if(route.view==="list") load(false);
 });
 // boot
 (function(){ const h = location.hash; const m = h.match(/^#\/issue\/(.+)$/);
