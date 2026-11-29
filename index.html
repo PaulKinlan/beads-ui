@@ -234,13 +234,13 @@
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="4" cy="4" r="2.2"/><circle cx="12" cy="12" r="2.2"/><path d="M6 4h4a2 2 0 0 1 2 2v3.8"/></svg>
       Beads
     </div>
-    <div class="sync" id="upd">loading…</div>
+    <div class="sync" id="upd" aria-live="polite">loading…</div>
     <div class="grow"></div>
-    <button class="btn" id="jbtn" onclick="toggleJournal()" title="Live events journal: toggle bd config set events-journal">
+    <button type="button" class="btn" id="jbtn" onclick="toggleJournal()" title="Live events journal: toggle bd config set events-journal">
       <span class="d" id="jdot" style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#8c959f;margin-right:2px"></span>
       <span id="jlabel">Events off</span>
     </button>
-    <button class="btn" onclick="load(true)" title="Reload from the live database">
+    <button type="button" class="btn" onclick="load(true)" title="Reload from the live database">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 8a6 6 0 0 1 10.5-4M14 8a6 6 0 0 1-10.5 4"/><path d="M12.5 1v3h-3M3.5 15v-3h3"/></svg>
       Refresh
     </button>
@@ -280,7 +280,7 @@ function md(s){
   h = h.replace(/`([^`\n]+)`/g, "<code>$1</code>");
   // internal upload images only (rd94.7) — external URLs are NOT rendered
   h = h.replace(/!\[([^\]\n]*)\]\((\/uploads\/[a-zA-Z0-9._-]+)\)/g,
-    (m,alt,src)=>`<a href="${src}" target="_blank"><img src="${src}" alt="${alt}" loading="lazy"></a>`);
+    (m,alt,src)=>`<a href="${src}" target="_blank" rel="noopener noreferrer"><img src="${src}" alt="${alt}" loading="lazy"></a>`);
   h = h.replace(/^###### (.*)$/gm,"<h3>$1</h3>").replace(/^##### (.*)$/gm,"<h3>$1</h3>")
        .replace(/^#### (.*)$/gm,"<h3>$1</h3>").replace(/^### (.*)$/gm,"<h3>$1</h3>")
        .replace(/^## (.*)$/gm,"<h2>$1</h2>").replace(/^# (.*)$/gm,"<h2>$1</h2>");
@@ -563,7 +563,7 @@ function controls(){
       ${[0,1,2,3,4].map(p=>`<option value="${p}"${ui.pr===String(p)?" selected":""}>P${p}</option>`).join("")}
     </select>
     <select id="db" onchange="onFilter('db',this.value)" title="Board — one per project; the server picks the canonical checkout and hides worktree copies">
-      ${Object.entries(DBS).map(([k,v])=>{const d=(window.__dbs||[]).find(x=>x.key===k); return `<option value="${k}"${ui.db===k?" selected":""} title="${esc(d?.dir??"")}">${esc(v)}</option>`;}).join("")}
+      ${Object.entries(DBS).map(([k,v])=>{const d=(window.__dbs||[]).find(x=>x.key===k); return `<option value="${esc(k)}"${ui.db===k?" selected":""} title="${esc(d?.dir??"")}">${esc(v)}</option>`;}).join("")}
     </select>
     <span class="seg" role="tablist">
       <button class="${ui.view==='list'?'on':''}" onclick="setView('list')">List</button>
@@ -738,9 +738,9 @@ function renderDetail(id){
       </div>
       ${i._landed?`<div class="panel ${i._landed.linked?"ok":"bad"}">
         <b class="t">${i._landed.linked?I.commit+" Landed on origin/main":I.warn+" Closed but never landed"}</b>
-        ${i._landed.merged?`<div class="row"><span class="badge b-landed">MERGED</span><a href="${i._landed.merged.url}" target="_blank">${i._landed.merged.sha.slice(0,12)}</a><span class="mut">from close_reason</span></div>`:""}
-        ${i._landed.commits.filter(c=>!i._landed.merged||c.sha!==i._landed.merged.sha).map(c=>`<div class="row"><span class="badge b-open" style="font-size:10px">on main</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
-        ${i._landed.branchOnly.map(c=>`<div class="row"><span class="badge b-blocked" style="font-size:10px">branch only</span><a href="${c.url}" target="_blank">${c.sha.slice(0,12)}</a></div>`).join("")}
+        ${i._landed.merged?`<div class="row"><span class="badge b-landed">MERGED</span>${i._landed.merged.url?`<a href="${esc(i._landed.merged.url)}" target="_blank" rel="noopener noreferrer">${esc(i._landed.merged.sha.slice(0,12))}</a>`:`<code>${esc(i._landed.merged.sha.slice(0,12))}</code>`}<span class="mut">from close_reason</span></div>`:""}
+        ${i._landed.commits.filter(c=>!i._landed.merged||c.sha!==i._landed.merged.sha).map(c=>`<div class="row"><span class="badge b-open" style="font-size:10px">on main</span>${c.url?`<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.sha.slice(0,12))}</a>`:`<code>${esc(c.sha.slice(0,12))}</code>`}</div>`).join("")}
+        ${i._landed.branchOnly.map(c=>`<div class="row"><span class="badge b-blocked" style="font-size:10px">branch only</span>${c.url?`<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.sha.slice(0,12))}</a>`:`<code>${esc(c.sha.slice(0,12))}</code>`}</div>`).join("")}
         ${i._landed.unverified.length?`<div class="row mut">unverifiable refs: ${esc(i._landed.unverified.join(", "))}</div>`:""}
       </div>`:""}
       <div class="desc md">${md(i.description)}</div>
@@ -785,7 +785,7 @@ async function uploadShot(id, input){
   const caption = prompt(`Attach ${f.name} to ${shortId(id)}?\nCaption (optional):`);
   if(caption===null){ input.value=""; return; }
   toast("Uploading screenshot…");
-  const r = await fetch(`/api/upload?db=${ui.db}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(f.name)}&actor=tracker/ui&caption=${encodeURIComponent(caption)}`, { method:"POST", body: f });
+  const r = await fetch(`/api/upload?db=${encodeURIComponent(ui.db)}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(f.name)}&actor=tracker/ui&caption=${encodeURIComponent(caption)}`, { method:"POST", body: f });
   const j = await r.json();
   if(!j.ok){ toast(`Upload failed: ${j.err||"unknown"}`, true); return; }
   toast("Screenshot attached ✓");

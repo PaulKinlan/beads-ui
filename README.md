@@ -8,7 +8,7 @@ Zero external dependencies — built with vanilla JavaScript, modern CSS, and a 
 
 ## Features
 
-- **Live Database Source**: Reads directly from local embedded Dolt databases via `bd export` with background cache (20s TTL). Never relies on stale static exports.
+- **Live Database Source & Event Streaming**: Reads directly from local embedded Dolt databases via `bd export --all`, streams live changes via `bd events tail --follow` (with per-board toggle in the UI and automatic re-baselining on journal truncation), and optionally consumes `bd serve` HTTP event endpoints (`/v0/beads/events` and `/v0/beads/events:watch`).
 - **Hierarchical Dependency Trees**: Multi-generation children inlined under epics with tree-guide elbows; typed dependency chips (`blocks`, `blocked-by`, `related`, `discovered-from`).
 - **Kanban Board**: Drag-and-drop cards across status columns (`open`, `in_progress`, `closed`, `deferred`) with confirmation modal before write-back.
 - **Review & Discussion Threads**: Comment streams with permalinks, avatar icons, and specialized badges for review/audit reports.
@@ -55,6 +55,9 @@ node server.mjs --host 0.0.0.0 --port 8080
 
 # Custom configuration file
 node server.mjs --config /path/to/beads-ui.json
+
+# Optional: stream events from a running `bd serve` HTTP instance
+node server.mjs --serve-url http://127.0.0.1:7778
 ```
 
 ### Environment Variables
@@ -67,6 +70,7 @@ node server.mjs --config /path/to/beads-ui.json
 | `BEADS_SCAN_DIRS` | `cwd, ~` | Comma- or colon-separated list of root directories to scan |
 | `BEADS_SCAN_DEPTH` | `3` | Maximum directory recursion depth during auto-discovery |
 | `BEADS_CONFIG` | `""` | Path to JSON config file |
+| `BEADS_SERVE_URL` | `""` | Optional `bd serve` HTTP base URL for `/v0/beads/events*` |
 
 ### Configuration File (`beads-ui.json`)
 
@@ -108,6 +112,13 @@ See `beads-ui.example.json` for a complete template.
   - **Integrity Validation**: Verifies that a discovered `.beads` directory actually holds valid configuration (`.beads/config.yaml`) and an active Dolt database (`.beads/embeddeddolt/<db>/.dolt`), preventing half-initialized checkouts from cluttering the board list.
   - **One Entry per Tracker**: Checkouts sharing the exact same underlying Dolt database (such as private backup clones) are detected by database identity; the primary canonical checkout is listed, and duplicates are reported under `/api/dbs` as excluded with the reason.
   - **Fail-Loud Diagnostics**: If `bd export --all` fails or emits diagnostics on stderr, the dashboard displays a clear `could-not-read` named refusal banner instead of misrepresenting unreadable databases as "empty" boards.
+
+## Tests
+
+```bash
+npm run check
+npm test
+```
 
 ## License
 
