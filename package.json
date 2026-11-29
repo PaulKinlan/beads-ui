@@ -4,8 +4,13 @@
   "description": "Visual dashboard and Kanban board for Beads (bd) issue tracking",
   "type": "module",
   "main": "server.mjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "check": "node --check server.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "keywords": [
     "beads",
